@@ -1,0 +1,119 @@
+# 构建并发布 MyFan（无需 Apple 开发者账号）
+#
+# - 推送 v* 标签（如 v1.0.0）：构建、签名更新包，并创建 GitHub Release。
+# - 手动运行（workflow_dispatch）：默认只构建并上传为工作流产物，不发版。
+#
+# 应用使用临时签名（ad-hoc），未经过 Apple 公证；Sparkle 更新包用
+# SPARKLE_ED_PRIVATE_KEY 这个仓库密钥做 EdDSA 签名。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不带 v），如 1.0.0"
+        required: true
+      publish:
+        description: "创建 GitHub Release（否则只上传构建产物）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # 代码用到了 macOS 26 SDK 的 API（Liquid Glass 按钮样式）。
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APP_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 整理版本号
+        run: |
+          version="${APP_VERSION#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "版本号格式应为 X.Y.Z，实际为：$APP_VERSION" >&2
+            exit 64
+          fi
+          # Sparkle 用 CFBundleVersion 判断新旧，必须单调递增。
+          echo "APP_VERSION=$version" >>"$GITHUB_ENV"
+          echo "APP_BUILD=$((100 + GITHUB_RUN_NUMBER))" >>"$GITHUB_ENV"
+
+      - name: 工具链版本
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --show-sdk-version
+
+      # CI 是干净检出，`make lint` 只查改动过的文件等于没查，这里用全量检查。
+      - name: 检查（lint + build + test）
+        run: |
+          make lint-all
+          make build
+          make test
+
+      - name: 打包应用
+        env:
+          CONFIG: release
+        run: ./scripts/build_and_run.sh stage
+
+      - name: 生成更新包与 appcast
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
+            echo "缺少仓库密钥 SPARKLE_ED_PRIVATE_KEY" >&2
+            exit 65
+          fi
+          ./scripts/generate_appcast.sh
+
+      - name: 制作 DMG 安装包
+        run: |
+          staging=dist/dmg-staging
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          cp -R dist/MyFan.app "$staging/"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname "MyFan $APP_VERSION" -fs HFS+ -format UDZO \
+            -srcfolder "$staging" "dist/MyFan-v$APP_VERSION.dmg"
+          rm -rf "$staging"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v5
+        with:
+          name: MyFan-v${{ env.APP_VERSION }}
+          path: |
+            dist/MyFan-v*.dmg
+            dist/MyFan-v*.zip
+            dist/appcast.xml
+
+      - name: 创建 GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$APP_VERSION"
+          # 有手写的发布说明（docs/release-notes/vX.Y.Z.md）就用它，否则自动生成。
+          notes_file="docs/release-notes/$tag.md"
+          if [[ -f "$notes_file" ]]; then
+            notes_args=(--notes-file "$notes_file")
+          else
+            notes_args=(--generate-notes)
+          fi
+          gh release create "$tag" \
+            --title "MyFan $tag" \
+            --target "$GITHUB_SHA" \
+            "${notes_args[@]}" \
+            "dist/MyFan-$tag.dmg" \
+            "dist/MyFan-$tag.zip" \
+            dist/appcast.xml

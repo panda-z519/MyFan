@@ -1,0 +1,373 @@
+/* MyFan — 简体中文字符串 */
+
+/* Popover */
+"popover.subtitle.one_fan" = "%@ · 1 个风扇";
+"popover.subtitle.fans" = "%@ · %d 个风扇";
+"popover.mode" = "模式";
+"popover.auto" = "自动";
+"popover.target" = "目标";
+"popover.curve_target" = "曲线目标";
+"popover.rpm.actual" = "实际";
+"popover.rpm.current" = "当前";
+"popover.settings" = "设置";
+"popover.quit" = "退出 MyFan";
+"popover.quit.short" = "退出";
+"popover.about.short" = "关于";
+"popover.fan_fallback" = "风扇 %d";
+"popover.temperature.caption" = "芯片温度 · %@";
+
+/* Banners */
+"banner.contested" = "风扇转速与设定目标不一致";
+"banner.fanless" = "这台 Mac 采用被动散热，没有可控制的风扇。";
+"banner.action.show_me_how" = "查看方法";
+"banner.action.set_up" = "设置";
+"banner.action.fix" = "修复";
+"banner.curve_suspended" = "曲线已暂停：macOS 重新接管了风扇。";
+"banner.action.resume_curve" = "恢复曲线";
+
+/* Modes and units */
+"mode.manual" = "手动";
+"mode.curve" = "曲线";
+"manual.preset.system" = "系统";
+"manual.preset.system.help" = "把风扇交还给 macOS 自动控制";
+"manual.preset.quiet" = "静音";
+"manual.preset.balanced" = "均衡";
+"manual.preset.performance" = "性能";
+"manual.preset.full" = "全速";
+"unit.celsius" = "摄氏度";
+"unit.fahrenheit" = "华氏度";
+
+/* Settings window */
+"settings.close" = "关闭";
+"settings.tab.general" = "通用";
+"settings.tab.control" = "控制";
+"settings.tab.display" = "显示";
+"settings.tab.safety" = "安全";
+
+/* General tab */
+"settings.general.title" = "通用";
+"settings.general.temperature" = "温度";
+"settings.general.temperature_unit" = "温度单位";
+"settings.general.language" = "语言";
+"settings.general.performance" = "性能";
+"performance.mode.efficient" = "节能";
+"performance.mode.efficient.caption" = "全天轻量运行——暂停菜单栏中的持续动画。";
+"performance.mode.full" = "完整";
+"performance.mode.full.caption" = "播放全部动画，适合性能充裕的 Mac。";
+"settings.general.launch_at_login" = "登录时启动";
+"settings.general.launch_at_login.caption" = "登录时自动打开 MyFan。";
+"settings.general.restore_on_quit" = "退出时还原";
+"settings.general.restore_on_quit.caption" = "退出应用时，把风扇交还给系统自动控制。";
+
+/* Control tab */
+"settings.control.title" = "控制";
+"settings.control.manual_target" = "手动目标";
+"settings.control.add_point" = "添加点";
+"settings.control.reset" = "重置";
+"settings.control.fan_curve" = "风扇曲线";
+"settings.control.curve_hint" = "拖动控制点 · 双击添加 · 右键删除";
+"settings.control.temperature" = "温度";
+"settings.control.fan_speed" = "风扇转速";
+"settings.control.mode.manual.caption" = "由你设定的固定转速";
+"settings.control.mode.curve.caption" = "转速随温度变化";
+"settings.control.estimated_rpm" = "预计转速";
+"curve.delete_point" = "删除控制点";
+
+/* Display tab */
+"settings.display.menubar_item" = "菜单栏项目";
+"settings.display.preview.caption" = "这是 MyFan 此刻在菜单栏中的样子。";
+"settings.display.animate_icon" = "风扇图标动画";
+"settings.display.animate_icon.caption" = "扇叶按风扇的真实转速旋转。";
+"settings.display.animate_icon.efficient_notice" = "节能性能模式下风扇图标保持静止。前往“设置 > 通用”切换到完整模式即可让它转起来。";
+"settings.display.bands.title" = "温度颜色";
+"settings.display.bands.caption" = "Mac 升温时，菜单栏会随之变色。拖动滑块可调整阈值。";
+"settings.display.normal" = "正常";
+"settings.display.medium" = "中等";
+"settings.display.hot" = "高温";
+"settings.display.up_to" = "最高";
+"settings.display.from" = "起始";
+"settings.display.menubar_modules" = "菜单栏模块";
+"settings.display.module_cpu" = "CPU 使用率";
+"settings.display.module_memory" = "内存使用率";
+"settings.display.module_network" = "网络活动";
+"settings.display.section.fan_temp" = "风扇与温度";
+"settings.display.section.modules" = "模块";
+"settings.display.module.hidden_hint" = "当前已隐藏——可在“模块”中开启。";
+"settings.display.modules.none_hint" = "尚未启用任何模块——在下方开启。";
+"settings.display.preview.simulated" = "模拟预览——看看你的样式如何变化。";
+"settings.display.modules.visible" = "在菜单栏中显示";
+"settings.display.modules.visible.caption" = "点击模块即可显示或隐藏，每个模块都有自己的详情面板。";
+"settings.display.modules.spacing" = "间距";
+"settings.display.modules.spacing.caption" = "模块在菜单栏中保留多少间隔。“合并”（推荐）会把模块和风扇连成一块，点击时仍分别响应各个模块。";
+"settings.display.modules.reorder_tip" = "按住 ⌘ 拖动菜单栏中的 MyFan，可将它放到任意位置。“合并”会把模块和风扇作为整体移动；其他间距下可分别调整每个模块的顺序。";
+"settings.display.modules.graph" = "图表长度";
+"settings.display.modules.graph.caption" = "该模块图表的长度。";
+"settings.display.modules.color" = "配色样式";
+"settings.display.modules.color.caption" = "“多彩”保留模块自身的色调；“按负载”使用你设定的负载颜色绘制图表。";
+"settings.display.modules.color.caption.network" = "上下箭头跟随所选样式；选择“多彩”时可为每个方向单独设定颜色。";
+"settings.display.load_bands.caption" = "随着使用率升高，图表会依次显示这些颜色。拖动滑块可调整阈值。";
+"settings.display.load.low" = "低";
+"settings.display.load.medium" = "中";
+"settings.display.load.high" = "高";
+"settings.display.network.upload_color" = "上传颜色";
+"settings.display.network.download_color" = "下载颜色";
+"fan.color.caption" = "“温度”跟随下方的温度颜色；“单色”使用菜单栏自身的颜色。";
+"module.color.temperature" = "温度";
+"module.spacing.together" = "合并";
+"module.spacing.tight" = "紧凑";
+"module.spacing.regular" = "标准";
+"module.spacing.roomy" = "宽松";
+"module.graph.compact" = "紧凑";
+"module.graph.medium" = "中等";
+"module.graph.wide" = "加长";
+"module.color.multicolor" = "多彩";
+"module.color.mono" = "单色";
+"module.color.gray" = "灰色";
+"module.color.load" = "按负载";
+
+/* Safety tab */
+"settings.safety.privileged_helper" = "特权助手";
+"settings.safety.helper.explainer" = "MyFan 通过一个具有特权的系统助手来调整风扇转速。没有它，应用只能读取传感器。";
+"settings.safety.helper.ready_detail" = "风扇控制已启用。你可以随时在“系统设置 > 登录项”中撤销。";
+"settings.safety.step.authorize" = "授权";
+"settings.safety.step.approve" = "在系统设置中批准";
+"settings.safety.step.ready" = "就绪";
+"settings.safety.ranges.title" = "极限范围";
+"settings.safety.unlock_ranges" = "解锁极限范围";
+"settings.safety.ranges.locked_caption" = "手动控制会限制在安全区间内，以保护风扇。";
+"settings.safety.ranges.unlocked_caption" = "允许 0%（风扇停转）和持续 100%。请谨慎使用。";
+"settings.safety.ranges.current" = "当前手动范围";
+"settings.safety.restore.title" = "将控制权交还 macOS";
+"settings.safety.restore.caption" = "立即把风扇交还给系统自动控制，就像 MyFan 没有运行一样。";
+"settings.safety.restore_automatic" = "立即恢复自动";
+"settings.safety.fix_helper" = "修复助手";
+
+/* Color presets (accessibility) */
+"color.white" = "白色";
+"color.green" = "绿色";
+"color.yellow" = "黄色";
+"color.orange" = "橙色";
+"color.red" = "红色";
+"color.blue" = "蓝色";
+
+/* Helper status badge (accessibility) */
+"helper.state.authorized" = "已授权";
+"helper.state.approval_needed" = "需要批准";
+"helper.state.not_authorized" = "未授权";
+"helper.state.unavailable" = "不可用";
+"helper.state.reload_needed" = "需要重新载入";
+"helper.state.reloading" = "正在重新载入";
+"helper.state.failed" = "失败";
+"helper.state.checking" = "正在检查";
+
+/* Helper status summaries */
+"helper.status.checking" = "正在检查助手…";
+"helper.status.ready" = "助手已就绪";
+"helper.status.needs_authorization" = "授权助手后即可控制风扇";
+"helper.status.needs_approval" = "风扇控制正在等待你在系统设置中批准。";
+"helper.status.unavailable" = "助手无响应，正在自动恢复";
+"helper.status.stale" = "助手版本过旧，正在自动重新载入";
+"helper.status.reloading" = "正在重新载入助手…";
+"helper.status.failed" = "助手出错，请在“设置 > 安全”中点击“修复”";
+
+/* Helper errors (user-facing) */
+"helper.error.approve_in_settings" = "请在系统设置中批准 MyFan，应用会自动检测到。";
+"helper.error.no_response" = "助手没有响应。";
+"helper.error.outdated" = "助手版本过旧，应用会自动重新载入。";
+
+/* App status messages */
+"status.ready" = "就绪";
+"status.checking_helper" = "正在检查助手…";
+"status.helper_ready" = "助手已就绪";
+"status.restoring_automatic" = "正在恢复自动…";
+"status.applying" = "正在应用…";
+"status.apply_queued" = "已排队等待应用";
+"status.applying_after_slider" = "滑块停稳后应用…";
+"status.login_enabled" = "已开启登录时启动";
+"status.login_disabled" = "已关闭登录时启动";
+"status.login_failed" = "登录项设置失败：%@";
+
+/* Curve preview (help + accessibility) */
+"curve.help.drag_point" = "拖动曲线控制点";
+"curve.help.point" = "曲线控制点";
+"curve.accessibility.point" = "曲线控制点";
+"curve.accessibility.point_value" = "%d 摄氏度，百分之 %d";
+"curve.accessibility.preview" = "曲线预览";
+
+/* Manual slider (accessibility) */
+"slider.accessibility.label" = "手动风扇目标";
+"slider.accessibility.value" = "百分之 %d";
+
+/* System modules */
+"system.cpu" = "CPU";
+"system.memory" = "内存";
+"system.network" = "网络";
+"module.copy" = "拷贝";
+"module.cpu.chip" = "芯片";
+"module.cpu.cores" = "核心";
+"module.cpu.cores_value" = "%d 核（%d 个性能核 + %d 个能效核）";
+"module.cpu.cores_split" = "%dP + %dE";
+"module.cpu.uptime" = "唤醒时长";
+"module.apps.cpu" = "CPU 占用最高的进程";
+"module.apps.memory" = "内存占用最高的进程";
+"module.apps.collecting" = "正在测量…";
+"module.apps.show_more" = "显示更多";
+"module.apps.show_less" = "收起";
+"module.memory.used" = "已用";
+"module.memory.free" = "可用";
+"module.memory.pressure" = "内存压力";
+"module.memory.pressure.normal" = "正常";
+"module.memory.pressure.elevated" = "偏高";
+"module.memory.pressure.high" = "高";
+"module.memory.of_total" = "%@ / %@";
+"module.network.interface" = "网络接口";
+"module.network.local_ip" = "本地 IP";
+"module.network.public_ip" = "公网 IP";
+"module.network.router" = "路由器";
+"module.network.session" = "本次会话";
+"module.network.fetch_error" = "不可用";
+"module.network.refresh_public_ip" = "刷新公网 IP";
+"uptime.days_hours" = "%d 天 %d 小时";
+"uptime.hours_minutes" = "%d 小时 %d 分";
+"uptime.minutes" = "%d 分钟";
+
+/* Formatters */
+"formatter.temperature_unavailable" = "不可用";
+
+/* In-app updates (Sparkle) */
+"settings.general.auto_updates" = "自动检查更新";
+"settings.general.auto_updates.caption" = "每 30 分钟及 Mac 唤醒时检查 GitHub Releases，不会发送任何关于你 Mac 的信息。";
+"settings.general.updates" = "更新";
+"settings.general.updates.current" = "MyFan v%@";
+"settings.general.updates.available" = "版本 %@ 可用";
+"settings.general.updates.ready" = "版本 %@ 已可安装";
+"settings.general.updates.ready.unknown" = "更新已可安装";
+"settings.general.updates.downloading" = "正在下载更新…";
+"settings.general.updates.installing" = "正在安装——MyFan 会自动重新启动";
+"settings.general.updates.failed" = "更新安装失败";
+"settings.general.updates.up_to_date" = "已是最新版本";
+"settings.general.updates.check_now" = "立即检查";
+"settings.general.updates.install" = "安装";
+"settings.general.updates.retry" = "重试";
+"settings.general.updates.release_notes" = "查看更新说明";
+
+"welcome.title" = "欢迎使用 MyFan";
+"welcome.subtitle" = "简单设置一下，马上就能用。";
+"welcome.step_count" = "第 %d 步，共 %d 步";
+"welcome.continue" = "继续";
+"welcome.skip" = "跳过";
+"welcome.not_now" = "以后再说";
+"welcome.close" = "关闭";
+"welcome.done_button" = "完成";
+"welcome.fan.setup_title" = "开启风扇控制";
+"welcome.fan.setup_subtitle" = "在系统设置中打开一个开关，MyFan 就能控制你的风扇。";
+"welcome.fan.title" = "风扇控制";
+"welcome.fan.body" = "MyFan 通过一个小助手控制风扇，macOS 会请你允许一次。即使不开启，监控功能也已经可以使用。";
+"welcome.fan.what_happens" = "点击“允许风扇控制”，系统设置随即打开：在“%@”下开启 MyFan 并输入密码。";
+"welcome.fan.waiting" = "请在系统设置的“%@”下开启 MyFan。完成后此窗口会立即更新。";
+"welcome.fan.working" = "正在检查助手…";
+"welcome.fan.ready" = "风扇控制已开启。";
+"welcome.fan.allow" = "允许风扇控制";
+"welcome.fan.open_settings" = "打开系统设置";
+"welcome.login.title" = "登录时打开";
+"welcome.login.body" = "每次启动 Mac 时都让 MyFan 留在菜单栏中。之后可在“设置 → 通用”中更改。";
+"welcome.login.enable" = "登录时打开";
+"welcome.login.enabled" = "MyFan 将在登录时打开。";
+"welcome.done.title" = "一切就绪";
+"welcome.done.body" = "MyFan 住在你的菜单栏里。这些小技巧值得了解：";
+"welcome.done.fan" = "点击菜单栏中的风扇，可查看模式、转速和温度。";
+"welcome.done.modules" = "在“设置 → 显示”中选择要显示的读数。";
+"welcome.done.drag" = "按住 ⌘ 拖动任意项目，即可在菜单栏中移动它。";
+"guide.login_items" = "登录项与扩展";
+"guide.background_activity" = "允许在后台";
+"guide.open_at_login" = "登录时打开";
+"guide.login_accessibility" = "系统设置，登录项。MyFan 在登录时打开后，会出现在“%@”下。";
+"guide.password" = "密码";
+"guide.accessibility" = "系统设置，登录项。在“%@”下开启 MyFan，然后输入密码。";
+"welcome.start" = "开始使用 MyFan";
+"welcome.reopen" = "显示欢迎页…";
+
+/* Update card */
+"update.card.available" = "版本 %@ 可用";
+"update.card.available.hint" = "后台下载，随时安装";
+"update.card.downloading" = "正在下载 v%@…";
+"update.card.downloading.unknown" = "正在下载更新…";
+"update.card.percent" = "%d %%";
+"update.card.ready" = "v%@ 已可安装";
+"update.card.ready.unknown" = "更新已可安装";
+"update.card.ready.hint" = "应用会自动退出并重新打开";
+"update.card.installing" = "正在安装 v%@…";
+"update.card.installing.unknown" = "正在安装更新…";
+"update.card.installing.hint" = "即将重新启动";
+"update.card.failed" = "更新失败";
+"update.card.failed.hint" = "请检查网络连接后重试";
+"update.card.action.update" = "更新";
+"update.card.action.install_now" = "立即安装";
+"update.card.action.later" = "稍后";
+"update.card.action.retry" = "重试";
+
+/* About */
+"popover.about" = "关于 MyFan";
+"about.title" = "关于 MyFan";
+"about.version" = "v%@ · %@";
+"about.tagline" = "风扇、温度与实时系统状态，尽在菜单栏。";
+"about.chip.fans" = "风扇控制";
+"about.chip.temperature" = "温度";
+"about.chip.modules" = "模块";
+"about.link.report_issue" = "反馈问题";
+"about.footer.credit" = "为 macOS 用心打造";
+"about.update_install" = "安装 v%@";
+"about.update_install_now" = "立即安装 v%@";
+"about.update_install_now.unknown" = "立即安装更新";
+"about.update_later" = "稍后";
+"about.update_release_notes" = "查看更新说明";
+"about.update_downloading" = "正在下载…";
+"about.update_installing" = "正在安装…";
+"about.update_retry" = "重试";
+"about.update_check" = "检查更新";
+"about.update_up_to_date" = "已是最新版本";
+"welcome.rail.setup" = "设置步骤";
+"about.section.features" = "功能";
+"about.section.links" = "链接";
+
+/* 过热提醒 */
+"overheat.notification.title" = "芯片温度过高";
+"overheat.notification.body" = "芯片温度 %@，已持续高于提醒阈值 %@。";
+"overheat.banner.message" = "芯片温度持续高于 %@，请注意散热或提高风扇转速。";
+"overheat.banner.action.full_speed" = "切换到全速";
+"settings.safety.overheat.title" = "过热提醒";
+"settings.safety.overheat.enabled" = "芯片过热时提醒我";
+"settings.safety.overheat.caption" = "发送系统通知，并在菜单栏面板顶部显示高温横幅；最多每 10 分钟提醒一次。";
+"settings.safety.overheat.threshold" = "温度阈值";
+"settings.safety.overheat.threshold_caption" = "降到 %@ 及以下才算恢复。";
+"settings.safety.overheat.duration" = "持续时间";
+"settings.safety.overheat.seconds" = "%d 秒";
+"settings.safety.overheat.minutes" = "%d 分钟";
+"settings.safety.overheat.notifications_denied" = "MyFan 的通知权限已关闭，只会显示面板横幅。可在“系统设置 > 通知”中开启。";
+
+/* 电池模块 */
+"system.battery" = "电池";
+"settings.display.module_battery" = "电池";
+"module.color.battery_level" = "按电量";
+"module.battery.state.charging" = "充电中";
+"module.battery.state.discharging" = "使用电池";
+"module.battery.state.charged" = "已充满";
+"module.battery.state.not_charging" = "已接通电源，未充电";
+"module.battery.duration.m" = "%d 分钟";
+"module.battery.duration.hm" = "%d 小时 %d 分钟";
+"module.battery.unavailable" = "不可用";
+"module.battery.time_to_full" = "充满还需";
+"module.battery.time_remaining" = "剩余时间";
+"module.battery.time.on_power" = "使用电源适配器";
+"module.battery.time.estimating" = "正在估算…";
+"module.battery.health" = "健康度";
+"module.battery.capacity" = "容量";
+"module.battery.cycles" = "循环次数";
+"module.battery.temperature" = "电池温度";
+"module.battery.adapter" = "电源适配器";
+"module.battery.adapter.none" = "未连接";
+"settings.display.battery.unavailable.short" = "无电池";
+"settings.display.battery.unavailable.title" = "这台 Mac 没有电池";
+"settings.display.battery.unavailable.detail" = "台式 Mac 没有内置电池，因此电池模块不可用，也不会出现在菜单栏中。";
+"settings.display.battery.color.caption" = "“按电量”在低于 20% 时显示玫红，20%–50% 显示琥珀色，其余显示青色。";
+"settings.display.battery.refresh_note" = "电池数据在 macOS 报告变化时更新，另有每分钟一次的兜底刷新，不会逐秒轮询。";

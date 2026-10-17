@@ -1,0 +1,373 @@
+/* MyFan — English strings */
+
+/* Popover */
+"popover.subtitle.one_fan" = "%@ · 1 fan";
+"popover.subtitle.fans" = "%@ · %d fans";
+"popover.mode" = "Mode";
+"popover.auto" = "Auto";
+"popover.target" = "Target";
+"popover.curve_target" = "Curve target";
+"popover.rpm.actual" = "Actual";
+"popover.rpm.current" = "Current";
+"popover.settings" = "Settings";
+"popover.quit" = "Quit MyFan";
+"popover.quit.short" = "Quit";
+"popover.about.short" = "About";
+"popover.fan_fallback" = "Fan %d";
+"popover.temperature.caption" = "Chip temperature · %@";
+
+/* Banners */
+"banner.contested" = "Fan RPM is not matching the requested target";
+"banner.fanless" = "This Mac is passively cooled and has no controllable fans.";
+"banner.action.show_me_how" = "Show Me How";
+"banner.action.set_up" = "Set Up";
+"banner.action.fix" = "Fix";
+"banner.curve_suspended" = "Curve paused: macOS is controlling the fans again.";
+"banner.action.resume_curve" = "Resume curve";
+
+/* Modes and units */
+"mode.manual" = "Manual";
+"mode.curve" = "Curve";
+"manual.preset.system" = "System";
+"manual.preset.system.help" = "Hand the fans back to macOS automatic control";
+"manual.preset.quiet" = "Quiet";
+"manual.preset.balanced" = "Balanced";
+"manual.preset.performance" = "Performance";
+"manual.preset.full" = "Full speed";
+"unit.celsius" = "Celsius";
+"unit.fahrenheit" = "Fahrenheit";
+
+/* Settings window */
+"settings.close" = "Close";
+"settings.tab.general" = "General";
+"settings.tab.control" = "Control";
+"settings.tab.display" = "Display";
+"settings.tab.safety" = "Safety";
+
+/* General tab */
+"settings.general.title" = "General";
+"settings.general.temperature" = "Temperature";
+"settings.general.temperature_unit" = "Temperature unit";
+"settings.general.language" = "Language";
+"settings.general.performance" = "Performance";
+"performance.mode.efficient" = "Efficient";
+"performance.mode.efficient.caption" = "Light all day — pauses the continuous menu bar animations.";
+"performance.mode.full" = "Full";
+"performance.mode.full.caption" = "Every animation, for Macs with power to spare.";
+"settings.general.launch_at_login" = "Start at login";
+"settings.general.launch_at_login.caption" = "Opens MyFan automatically when you log in.";
+"settings.general.restore_on_quit" = "Restore on quit";
+"settings.general.restore_on_quit.caption" = "Returns the fans to automatic system control when the app quits.";
+
+/* Control tab */
+"settings.control.title" = "Control";
+"settings.control.manual_target" = "Manual Target";
+"settings.control.add_point" = "Add Point";
+"settings.control.reset" = "Reset";
+"settings.control.fan_curve" = "Fan Curve";
+"settings.control.curve_hint" = "Drag points · double-click to add · right-click to delete";
+"settings.control.temperature" = "Temperature";
+"settings.control.fan_speed" = "Fan speed";
+"settings.control.mode.manual.caption" = "A fixed speed you choose";
+"settings.control.mode.curve.caption" = "Speed follows the temperature";
+"settings.control.estimated_rpm" = "Est. speed";
+"curve.delete_point" = "Delete point";
+
+/* Display tab */
+"settings.display.menubar_item" = "Menu Bar Item";
+"settings.display.preview.caption" = "This is how MyFan looks in your menu bar right now.";
+"settings.display.animate_icon" = "Animate fan icon";
+"settings.display.animate_icon.caption" = "The blades spin with the fan's real speed.";
+"settings.display.animate_icon.efficient_notice" = "The Efficient performance mode keeps the fan icon still. Switch to Full in Settings > General to spin it.";
+"settings.display.bands.title" = "Temperature Colors";
+"settings.display.bands.caption" = "The menu bar changes color as the Mac heats up. Drag the handles to adjust the thresholds.";
+"settings.display.normal" = "Normal";
+"settings.display.medium" = "Medium";
+"settings.display.hot" = "Hot";
+"settings.display.up_to" = "Up to";
+"settings.display.from" = "From";
+"settings.display.menubar_modules" = "Menu Bar Modules";
+"settings.display.module_cpu" = "CPU usage";
+"settings.display.module_memory" = "Memory usage";
+"settings.display.module_network" = "Network activity";
+"settings.display.section.fan_temp" = "Fan & temperature";
+"settings.display.section.modules" = "Modules";
+"settings.display.module.hidden_hint" = "Hidden right now — enable it in Modules.";
+"settings.display.modules.none_hint" = "No modules enabled — turn them on below.";
+"settings.display.preview.simulated" = "Simulated preview — watch how your styles react.";
+"settings.display.modules.visible" = "Show in the menu bar";
+"settings.display.modules.visible.caption" = "Click a module to show or hide it. Each one opens its own detail.";
+"settings.display.modules.spacing" = "Spacing";
+"settings.display.modules.spacing.caption" = "How much breathing room the modules keep in the menu bar. Together (recommended) joins them and the fan in one block, with clicks still per module.";
+"settings.display.modules.reorder_tip" = "Hold ⌘ and drag MyFan in the menu bar to place it where you like. Together moves the modules and the fan as one block; the other spacings let you order each one.";
+"settings.display.modules.graph" = "Graph length";
+"settings.display.modules.graph.caption" = "Length of this module's chart.";
+"settings.display.modules.color" = "Color style";
+"settings.display.modules.color.caption" = "Multicolor keeps the module's own tint; By load paints the chart with your own usage colors.";
+"settings.display.modules.color.caption.network" = "The up and down arrows follow the selected style; Multicolor lets you pick a color for each direction.";
+"settings.display.load_bands.caption" = "The chart takes these colors as usage climbs. Drag the handles to adjust the thresholds.";
+"settings.display.load.low" = "Low";
+"settings.display.load.medium" = "Medium";
+"settings.display.load.high" = "High";
+"settings.display.network.upload_color" = "Upload color";
+"settings.display.network.download_color" = "Download color";
+"fan.color.caption" = "Temperature follows your temperature colors below; Mono uses the menu bar's own color.";
+"module.color.temperature" = "Temperature";
+"module.spacing.together" = "Together";
+"module.spacing.tight" = "Tight";
+"module.spacing.regular" = "Normal";
+"module.spacing.roomy" = "Wide";
+"module.graph.compact" = "Compact";
+"module.graph.medium" = "Medium";
+"module.graph.wide" = "Long";
+"module.color.multicolor" = "Multicolor";
+"module.color.mono" = "Mono";
+"module.color.gray" = "Gray";
+"module.color.load" = "By load";
+
+/* Safety tab */
+"settings.safety.privileged_helper" = "Privileged Helper";
+"settings.safety.helper.explainer" = "MyFan uses a privileged system helper to change fan speeds. Without it the app can only read sensors.";
+"settings.safety.helper.ready_detail" = "Fan control is active. You can revoke it anytime in System Settings > Login Items.";
+"settings.safety.step.authorize" = "Authorize";
+"settings.safety.step.approve" = "Approve in System Settings";
+"settings.safety.step.ready" = "Ready";
+"settings.safety.ranges.title" = "Extreme Ranges";
+"settings.safety.unlock_ranges" = "Unlock extreme ranges";
+"settings.safety.ranges.locked_caption" = "Manual control stays inside a safe band to protect the fans.";
+"settings.safety.ranges.unlocked_caption" = "Allows 0% (fan stopped) and sustained 100%. Use with care.";
+"settings.safety.ranges.current" = "Current manual range";
+"settings.safety.restore.title" = "Return Control to macOS";
+"settings.safety.restore.caption" = "Hands the fans back to automatic system control immediately, as if MyFan were not running.";
+"settings.safety.restore_automatic" = "Restore Automatic Now";
+"settings.safety.fix_helper" = "Fix Helper";
+
+/* Color presets (accessibility) */
+"color.white" = "White";
+"color.green" = "Green";
+"color.yellow" = "Yellow";
+"color.orange" = "Orange";
+"color.red" = "Red";
+"color.blue" = "Blue";
+
+/* Helper status badge (accessibility) */
+"helper.state.authorized" = "Authorized";
+"helper.state.approval_needed" = "Approval needed";
+"helper.state.not_authorized" = "Not authorized";
+"helper.state.unavailable" = "Unavailable";
+"helper.state.reload_needed" = "Reload needed";
+"helper.state.reloading" = "Reloading";
+"helper.state.failed" = "Failed";
+"helper.state.checking" = "Checking";
+
+/* Helper status summaries */
+"helper.status.checking" = "Checking helper...";
+"helper.status.ready" = "Helper ready";
+"helper.status.needs_authorization" = "Authorize the helper to enable fan control";
+"helper.status.needs_approval" = "Fan control is waiting for your OK in System Settings.";
+"helper.status.unavailable" = "Helper not responding; recovering automatically";
+"helper.status.stale" = "Helper is outdated; reloading it automatically";
+"helper.status.reloading" = "Reloading helper...";
+"helper.status.failed" = "Helper failed; use Fix in Settings > Safety";
+
+/* Helper errors (user-facing) */
+"helper.error.approve_in_settings" = "Approve MyFan in System Settings; the app detects it automatically.";
+"helper.error.no_response" = "Helper did not respond.";
+"helper.error.outdated" = "Helper is outdated; the app reloads it automatically.";
+
+/* App status messages */
+"status.ready" = "Ready";
+"status.checking_helper" = "Checking helper...";
+"status.helper_ready" = "Helper ready";
+"status.restoring_automatic" = "Restoring automatic...";
+"status.applying" = "Applying...";
+"status.apply_queued" = "Apply queued";
+"status.applying_after_slider" = "Applying after slider settles...";
+"status.login_enabled" = "Start at login enabled";
+"status.login_disabled" = "Start at login disabled";
+"status.login_failed" = "Login item failed: %@";
+
+/* Curve preview (help + accessibility) */
+"curve.help.drag_point" = "Drag curve point";
+"curve.help.point" = "Curve point";
+"curve.accessibility.point" = "Curve point";
+"curve.accessibility.point_value" = "%d C, %d percent";
+"curve.accessibility.preview" = "Curve preview";
+
+/* Manual slider (accessibility) */
+"slider.accessibility.label" = "Manual fan target";
+"slider.accessibility.value" = "%d percent";
+
+/* System modules */
+"system.cpu" = "CPU";
+"system.memory" = "RAM";
+"system.network" = "Network";
+"module.copy" = "Copy";
+"module.cpu.chip" = "Chip";
+"module.cpu.cores" = "Cores";
+"module.cpu.cores_value" = "%d (%d performance + %d efficiency)";
+"module.cpu.cores_split" = "%dP + %dE";
+"module.cpu.uptime" = "Awake since";
+"module.apps.cpu" = "Processes using the most CPU";
+"module.apps.memory" = "Processes using the most memory";
+"module.apps.collecting" = "Measuring...";
+"module.apps.show_more" = "Show more";
+"module.apps.show_less" = "Show less";
+"module.memory.used" = "Used";
+"module.memory.free" = "Available";
+"module.memory.pressure" = "Pressure";
+"module.memory.pressure.normal" = "Normal";
+"module.memory.pressure.elevated" = "Elevated";
+"module.memory.pressure.high" = "High";
+"module.memory.of_total" = "%@ of %@";
+"module.network.interface" = "Interface";
+"module.network.local_ip" = "Local IP";
+"module.network.public_ip" = "Public IP";
+"module.network.router" = "Router";
+"module.network.session" = "This session";
+"module.network.fetch_error" = "Unavailable";
+"module.network.refresh_public_ip" = "Refresh public IP";
+"uptime.days_hours" = "%dd %dh";
+"uptime.hours_minutes" = "%dh %dm";
+"uptime.minutes" = "%dm";
+
+/* Formatters */
+"formatter.temperature_unavailable" = "Unavailable";
+
+/* In-app updates (Sparkle) */
+"settings.general.auto_updates" = "Check for updates automatically";
+"settings.general.auto_updates.caption" = "Checks GitHub Releases every 30 minutes and when your Mac wakes. Nothing about your Mac is sent.";
+"settings.general.updates" = "Updates";
+"settings.general.updates.current" = "MyFan v%@";
+"settings.general.updates.available" = "Version %@ is available";
+"settings.general.updates.ready" = "Version %@ ready to install";
+"settings.general.updates.ready.unknown" = "Update ready to install";
+"settings.general.updates.downloading" = "Downloading update…";
+"settings.general.updates.installing" = "Installing — MyFan will relaunch by itself";
+"settings.general.updates.failed" = "The update failed to install";
+"settings.general.updates.up_to_date" = "You're up to date";
+"settings.general.updates.check_now" = "Check Now";
+"settings.general.updates.install" = "Install";
+"settings.general.updates.retry" = "Try Again";
+"settings.general.updates.release_notes" = "View release notes";
+
+"welcome.title" = "Welcome to MyFan";
+"welcome.subtitle" = "A quick setup and you are ready.";
+"welcome.step_count" = "Step %d of %d";
+"welcome.continue" = "Continue";
+"welcome.skip" = "Skip";
+"welcome.not_now" = "Not Now";
+"welcome.close" = "Close";
+"welcome.done_button" = "Done";
+"welcome.fan.setup_title" = "Turn On Fan Control";
+"welcome.fan.setup_subtitle" = "One switch in System Settings, then MyFan can steer your fans.";
+"welcome.fan.title" = "Fan control";
+"welcome.fan.body" = "MyFan controls your fans through a small helper, and macOS asks you to allow it once. Monitoring already works without it.";
+"welcome.fan.what_happens" = "Click Allow Fan Control. System Settings opens: turn on MyFan under “%@” and enter your password.";
+"welcome.fan.waiting" = "In System Settings, turn on MyFan under “%@”. This window updates as soon as you do.";
+"welcome.fan.working" = "Checking the helper…";
+"welcome.fan.ready" = "Fan control is on.";
+"welcome.fan.allow" = "Allow Fan Control";
+"welcome.fan.open_settings" = "Open System Settings";
+"welcome.login.title" = "Open at login";
+"welcome.login.body" = "Keep MyFan in your menu bar every time you start your Mac. You can change this later in Settings → General.";
+"welcome.login.enable" = "Open at Login";
+"welcome.login.enabled" = "MyFan will open at login.";
+"welcome.done.title" = "All set";
+"welcome.done.body" = "MyFan lives in your menu bar. A few things worth knowing:";
+"welcome.done.fan" = "Click the fan in the menu bar for modes, speed and temperature.";
+"welcome.done.modules" = "Choose which readings to show in Settings → Display.";
+"welcome.done.drag" = "Hold ⌘ and drag any item to move it in the menu bar.";
+"guide.login_items" = "Login Items & Extensions";
+"guide.background_activity" = "App Background Activity";
+"guide.open_at_login" = "Open at Login";
+"guide.login_accessibility" = "System Settings, Login Items. MyFan appears under %@ once it opens at login.";
+"guide.password" = "Password";
+"guide.accessibility" = "System Settings, Login Items. Turn on MyFan under %@, then enter your password.";
+"welcome.start" = "Start Using MyFan";
+"welcome.reopen" = "Show Welcome…";
+
+/* Update card */
+"update.card.available" = "Version %@ is available";
+"update.card.available.hint" = "Downloads in the background, install when you want";
+"update.card.downloading" = "Downloading v%@…";
+"update.card.downloading.unknown" = "Downloading update…";
+"update.card.percent" = "%d %%";
+"update.card.ready" = "v%@ ready to install";
+"update.card.ready.unknown" = "Update ready to install";
+"update.card.ready.hint" = "The app will quit and reopen by itself";
+"update.card.installing" = "Installing v%@…";
+"update.card.installing.unknown" = "Installing update…";
+"update.card.installing.hint" = "Restarting in a moment";
+"update.card.failed" = "Update failed";
+"update.card.failed.hint" = "Check your connection and try again";
+"update.card.action.update" = "Update";
+"update.card.action.install_now" = "Install now";
+"update.card.action.later" = "Later";
+"update.card.action.retry" = "Retry";
+
+/* About */
+"popover.about" = "About MyFan";
+"about.title" = "About MyFan";
+"about.version" = "v%@ · %@";
+"about.tagline" = "Fans, temperature, and live system stats in your menu bar.";
+"about.chip.fans" = "Fan control";
+"about.chip.temperature" = "Temperature";
+"about.chip.modules" = "Modules";
+"about.link.report_issue" = "Report an issue";
+"about.footer.credit" = "Made with care for macOS";
+"about.update_install" = "Install v%@";
+"about.update_install_now" = "Install v%@ now";
+"about.update_install_now.unknown" = "Install update now";
+"about.update_later" = "Later";
+"about.update_release_notes" = "View release notes";
+"about.update_downloading" = "Downloading…";
+"about.update_installing" = "Installing…";
+"about.update_retry" = "Try again";
+"about.update_check" = "Check for updates";
+"about.update_up_to_date" = "You're up to date";
+"welcome.rail.setup" = "Setup";
+"about.section.features" = "Features";
+"about.section.links" = "Links";
+
+/* Overheat alerts */
+"overheat.notification.title" = "Chip is running hot";
+"overheat.notification.body" = "Chip temperature is %@ and has stayed above your %@ alert threshold.";
+"overheat.banner.message" = "Chip temperature has stayed above %@. Check ventilation or speed up the fans.";
+"overheat.banner.action.full_speed" = "Switch to full speed";
+"settings.safety.overheat.title" = "Overheat alerts";
+"settings.safety.overheat.enabled" = "Alert when the chip overheats";
+"settings.safety.overheat.caption" = "Sends a system notification and shows a banner in the menu bar panel. Repeats at most every 10 minutes.";
+"settings.safety.overheat.threshold" = "Temperature threshold";
+"settings.safety.overheat.threshold_caption" = "Clears once the chip cools to %@.";
+"settings.safety.overheat.duration" = "Sustained for";
+"settings.safety.overheat.seconds" = "%d seconds";
+"settings.safety.overheat.minutes" = "%d min";
+"settings.safety.overheat.notifications_denied" = "Notifications are off for MyFan, so only the panel banner will show. Turn them on in System Settings > Notifications.";
+
+/* Battery module */
+"system.battery" = "Battery";
+"settings.display.module_battery" = "Battery";
+"module.color.battery_level" = "By charge";
+"module.battery.state.charging" = "Charging";
+"module.battery.state.discharging" = "On battery";
+"module.battery.state.charged" = "Fully charged";
+"module.battery.state.not_charging" = "Plugged in, not charging";
+"module.battery.duration.m" = "%d min";
+"module.battery.duration.hm" = "%d h %d min";
+"module.battery.unavailable" = "Unavailable";
+"module.battery.time_to_full" = "Time to full";
+"module.battery.time_remaining" = "Time remaining";
+"module.battery.time.on_power" = "On power adapter";
+"module.battery.time.estimating" = "Estimating…";
+"module.battery.health" = "Health";
+"module.battery.capacity" = "Capacity";
+"module.battery.cycles" = "Cycle count";
+"module.battery.temperature" = "Battery temperature";
+"module.battery.adapter" = "Power adapter";
+"module.battery.adapter.none" = "Not connected";
+"settings.display.battery.unavailable.short" = "No battery";
+"settings.display.battery.unavailable.title" = "This Mac has no battery";
+"settings.display.battery.unavailable.detail" = "Desktop Macs have no internal battery, so the battery module is unavailable and never appears in the menu bar.";
+"settings.display.battery.color.caption" = "By charge turns the battery rose below 20%, amber up to 50%, and cyan above.";
+"settings.display.battery.refresh_note" = "Battery data updates when macOS reports a change, with a fallback refresh every minute — no per-second polling.";
