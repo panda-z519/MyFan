@@ -242,8 +242,11 @@ private struct DisplayStyleSample: View {
     let style: ModuleDisplayStyle
 
     /// 填满图表容量，示意图才是一整段走势。
-    private static let history: [Double] = (0..<SystemStatsMonitor.historyCapacity).map { index in
-        38 + 22 * sin(Double(index) / 6) + Double(index) / 3
+    /// 分步写并标明类型：较旧的编译器（Xcode 26）推断整条表达式会超时。
+    private static let history: [Double] = (0..<SystemStatsMonitor.historyCapacity).map { (index: Int) -> Double in
+        let position = Double(index)
+        let wave: Double = 22 * sin(position / 6)
+        return 38 + wave + position / 3
     }
 
     var body: some View {
