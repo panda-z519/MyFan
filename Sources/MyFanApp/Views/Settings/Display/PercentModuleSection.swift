@@ -57,6 +57,14 @@ struct PercentModuleSection: View {
             caption: "settings.display.modules.graph.caption".localized
         )
 
+        if settings.usesCompactModules {
+            // 精简样式不画走势图，这里的长度在切回图表样式后才生效。
+            Text("settings.display.modules.graph.compact_note".localized)
+                .font(.caption)
+                .foregroundStyle(Theme.HUD.warm)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
         OptionTilePicker(
             options: ModuleGraphWidth.allCases,
             selection: graphWidthBinding,
@@ -211,7 +219,8 @@ struct SimulatedPercentModulePreview: View {
             color: color,
             graphWidth: graphWidth.width,
             tickSeconds: ModulePreviewSimulator.tickSeconds,
-            animated: settings.performanceMode == .full && !reduceMotion
+            animated: settings.performanceMode == .full && !reduceMotion,
+            compact: settings.usesCompactModules
         )
         .frame(height: 22)
         .animation(Theme.Anim.smooth, value: graphWidth)

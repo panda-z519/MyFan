@@ -94,7 +94,8 @@ struct SimulatedNetworkModulePreview: View {
             download: simulator.downloadBytesPerSecond,
             upTint: tints.up,
             downTint: tints.down,
-            animated: settings.performanceMode == .full && !reduceMotion
+            animated: settings.performanceMode == .full && !reduceMotion,
+            compact: settings.usesCompactModules
         )
         .frame(height: 22)
     }

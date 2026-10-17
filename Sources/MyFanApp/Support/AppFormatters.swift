@@ -53,9 +53,32 @@ enum AppFormatters {
         return String(format: "%.1f GB/s", bytesPerSecond / 1_073_741_824)
     }
 
+    /// 精简样式的速率：省掉 "B/s"，最多 4 个字符（"0K"、"999K"、"1.2M"、
+    /// "12M"、"1.2G"），配合 "888K" 占位让状态项宽度恒定。
+    static func byteRateTiny(_ bytesPerSecond: Double?) -> String {
+        guard let bytesPerSecond, bytesPerSecond >= 0 else { return "--" }
+        let kilobytes = bytesPerSecond / 1024
+        if kilobytes < 999.5 { return String(format: "%.0fK", kilobytes) }
+        let megabytes = bytesPerSecond / 1_048_576
+        if megabytes < 9.95 { return String(format: "%.1fM", megabytes) }
+        if megabytes < 999.5 { return String(format: "%.0fM", megabytes) }
+        let gigabytes = bytesPerSecond / 1_073_741_824
+        if gigabytes < 9.95 { return String(format: "%.1fG", gigabytes) }
+        return String(format: "%.0fG", min(gigabytes, 999))
+    }
+
     static func gigabytes(_ bytes: UInt64?) -> String {
         guard let bytes else { return "--" }
         return String(format: "%.1f GB", Double(bytes) / 1_073_741_824)
+    }
+
+    /// 内存一律以 GB 显示、保留 1 位小数（"12.2 GB"、"0.3 GB"）；
+    /// 不足 0.1 GB 显示 "<0.1 GB"，不会出现 "0.0 GB"。
+    static func memoryGigabytes(_ bytes: UInt64?) -> String {
+        guard let bytes else { return "--" }
+        let gigabytes = Double(bytes) / 1_073_741_824
+        if gigabytes < 0.1 { return "<0.1 GB" }
+        return String(format: "%.1f GB", gigabytes)
     }
 
     /// Adaptive byte amount: "1.2 GB", "854 MB", "320 KB".

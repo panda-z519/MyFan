@@ -56,7 +56,8 @@ public struct HelperFanResult: Codable, Sendable {
 public struct HelperResponse: Codable, Sendable {
     /// 6：去掉 removeLegacyHelper，并改为按应用代码哈希校验调用方；
     /// 旧助手会被应用判定为过旧并自动重新载入。
-    public static let currentProtocolVersion = 6
+    /// 9：交还系统时只切回自动模式（不再预写最低转速），完全交给 macOS。
+    public static let currentProtocolVersion = 9
 
     public var id: String
     public var ok: Bool

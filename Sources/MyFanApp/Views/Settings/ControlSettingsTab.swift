@@ -74,7 +74,7 @@ private struct ManualControlSection: View {
                     range: model.manualPercentRange,
                     isSystemControl: !model.isManualControlActive,
                     isDisabled: !helperService.isReady,
-                    selectSystem: { model.restoreAutomatic() },
+                    selectSystem: { model.selectSystemPreset() },
                     applyManual: { model.takeManualControl(at: $0) }
                 )
 

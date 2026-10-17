@@ -143,3 +143,35 @@ enum BatteryColorMode: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// 菜单栏模块的显示样式。精简样式每个模块只画两行小字（标题或小图标在上、
+/// 数值在下），不带走势图，开多个模块时菜单栏明显更短。
+enum ModuleDisplayStyle: String, CaseIterable, Identifiable {
+    /// 开启的模块达到 `autoCompactThreshold` 个时自动改用精简样式。
+    case auto
+    /// 始终带走势图（原有样式）。
+    case chart
+    /// 始终精简。
+    case compact
+
+    static let autoCompactThreshold = 3
+    /// 精简样式下“合并”模式里模块之间的间距（原为 6）。
+    static let compactFusedGap: CGFloat = 4
+
+    var id: String { rawValue }
+
+    func usesCompactLayout(enabledModuleCount: Int) -> Bool {
+        switch self {
+        case .auto:
+            return enabledModuleCount >= Self.autoCompactThreshold
+        case .chart:
+            return false
+        case .compact:
+            return true
+        }
+    }
+
+    var localizedName: String {
+        "module.display_style.\(rawValue)".localized
+    }
+}

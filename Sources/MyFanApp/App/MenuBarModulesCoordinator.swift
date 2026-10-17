@@ -13,6 +13,8 @@ final class MenuBarModulesCoordinator {
     private let fanItem: StatusItemController
     private let processMonitor = ProcessStatsMonitor()
     private let networkInfoMonitor = NetworkInfoMonitor()
+    /// 所有菜单栏模块标签共用的去重显示值。
+    private let display: MenuBarModulesDisplay
 
     private var cpuController: MetricStatusItemController?
     private var memoryController: MetricStatusItemController?
@@ -24,6 +26,7 @@ final class MenuBarModulesCoordinator {
     init(model: AppModel, fanItem: StatusItemController) {
         self.model = model
         self.fanItem = fanItem
+        display = MenuBarModulesDisplay(stats: model.systemStats, battery: .shared, settings: model.settings)
 
         Publishers.CombineLatest(
             Publishers.CombineLatest4(
@@ -61,6 +64,8 @@ final class MenuBarModulesCoordinator {
         } else {
             BatteryMonitor.shared.stop()
         }
+        // “合并”时模块与风扇同一个状态项：模块数值等风扇刷新再一起提交。
+        display.holdsUntilFanTick = model.settings.moduleSpacing == .together
         guard model.settings.moduleSpacing != .together else {
             cpuController = nil
             memoryController = nil
@@ -72,29 +77,28 @@ final class MenuBarModulesCoordinator {
         dropFusedStrip()
 
         if modules.contains(.memory), memoryController == nil {
-            placeNextToFan("MyFan.module.memory", rank: 1)
+            placeNextToFan("MyFan.module.memory", module: .memory)
             memoryController = makeMemoryController()
         } else if !modules.contains(.memory) {
             memoryController = nil
         }
 
         if modules.contains(.cpu), cpuController == nil {
-            placeNextToFan("MyFan.module.cpu", rank: 2)
+            placeNextToFan("MyFan.module.cpu", module: .cpu)
             cpuController = makeCPUController()
         } else if !modules.contains(.cpu) {
             cpuController = nil
         }
 
         if modules.contains(.network), networkController == nil {
-            placeNextToFan("MyFan.module.network", rank: 3)
+            placeNextToFan("MyFan.module.network", module: .network)
             networkController = makeNetworkController()
         } else if !modules.contains(.network) {
             networkController = nil
         }
 
         if modules.contains(.battery), batteryController == nil {
-            // 电池紧挨风扇，位于内存右侧。
-            placeNextToFan("MyFan.module.battery", rank: 0.5)
+            placeNextToFan("MyFan.module.battery", module: .battery)
             batteryController = makeBatteryController()
         } else if !modules.contains(.battery) {
             batteryController = nil
@@ -112,6 +116,7 @@ final class MenuBarModulesCoordinator {
         } else {
             let strip = FusedModulesStrip(
                 model: model,
+                display: display,
                 networkInfoMonitor: networkInfoMonitor,
                 modules: modules,
                 host: fanItem,
@@ -132,14 +137,19 @@ final class MenuBarModulesCoordinator {
 
     /// macOS forgets a status item's position once the item is removed, so a
     /// recreated module item would land left of every other app's item. A
-    /// missing position is seeded just left of the fan, higher rank further
-    /// left, keeping NET · CPU · RAM · fan together until the user moves them.
-    private func placeNextToFan(_ autosaveName: String, rank: Double) {
+    /// missing position is seeded just right of the fan, keeping
+    /// fan · NET · CPU · RAM · battery together until the user moves them.
+    /// 已有位置（用户 ⌘ 拖动过、仍在菜单栏里的项）一律不改。
+    private func placeNextToFan(_ autosaveName: String, module: SystemModuleKind) {
         let defaults = UserDefaults.standard
         let key = Self.positionKey(autosaveName)
         let fanKey = Self.positionKey(fanItem.autosaveName)
         guard defaults.object(forKey: key) == nil, defaults.object(forKey: fanKey) != nil else { return }
-        defaults.set(defaults.double(forKey: fanKey) + rank, forKey: key)
+        let position = MenuBarModuleLayoutRules.seededPosition(
+            fanPosition: defaults.double(forKey: fanKey),
+            module: module
+        )
+        defaults.set(position, forKey: key)
     }
 
     private static func positionKey(_ autosaveName: String) -> String {
@@ -204,6 +214,7 @@ final class MenuBarModulesCoordinator {
 
     private func makeCPUController() -> MetricStatusItemController {
         let model = self.model
+        let display = self.display
         return MetricStatusItemController(
             configuration: .init(
                 autosaveName: "MyFan.module.cpu",
@@ -211,7 +222,7 @@ final class MenuBarModulesCoordinator {
                 makeLabel: {
                     AnyView(
                         PercentModuleStatusLabel(
-                            stats: model.systemStats,
+                            display: display,
                             settings: model.settings,
                             metric: .cpu
                         )
@@ -226,6 +237,7 @@ final class MenuBarModulesCoordinator {
 
     private func makeMemoryController() -> MetricStatusItemController {
         let model = self.model
+        let display = self.display
         return MetricStatusItemController(
             configuration: .init(
                 autosaveName: "MyFan.module.memory",
@@ -233,7 +245,7 @@ final class MenuBarModulesCoordinator {
                 makeLabel: {
                     AnyView(
                         PercentModuleStatusLabel(
-                            stats: model.systemStats,
+                            display: display,
                             settings: model.settings,
                             metric: .memory
                         )
@@ -248,6 +260,7 @@ final class MenuBarModulesCoordinator {
 
     private func makeNetworkController() -> MetricStatusItemController {
         let model = self.model
+        let display = self.display
         let networkInfoMonitor = self.networkInfoMonitor
         return MetricStatusItemController(
             configuration: .init(
@@ -256,7 +269,7 @@ final class MenuBarModulesCoordinator {
                 makeLabel: {
                     AnyView(
                         NetworkModuleStatusLabel(
-                            stats: model.systemStats,
+                            display: display,
                             settings: model.settings
                         )
                     )
@@ -273,6 +286,7 @@ final class MenuBarModulesCoordinator {
 
     private func makeBatteryController() -> MetricStatusItemController {
         let model = self.model
+        let display = self.display
         return MetricStatusItemController(
             configuration: .init(
                 autosaveName: "MyFan.module.battery",
@@ -280,7 +294,7 @@ final class MenuBarModulesCoordinator {
                 makeLabel: {
                     AnyView(
                         BatteryModuleStatusLabel(
-                            battery: BatteryMonitor.shared,
+                            display: display,
                             settings: model.settings
                         )
                     )

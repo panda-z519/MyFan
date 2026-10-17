@@ -33,6 +33,9 @@ final class AppModel: ObservableObject {
     private var pendingFanTargetApplyPercent: Double?
     /// 风扇正在交还系统时用户又选了某个手动目标：不丢弃，交还完成后立即接管。
     private var manualIntentAfterRestore: Double?
+    /// “系统”档两段式交还中，等待 5 秒后再完全交给 macOS 的任务。
+    private var systemHandoffTask: Task<Void, Never>?
+    static let systemHandoffDelaySeconds: Double = 5
     private var lastAppliedCurvePercent: Double?
     private var didRunLiveControl = false
     private var suppressManualApply = false
@@ -157,6 +160,9 @@ final class AppModel: ObservableObject {
     /// 跳过滑块使用的延迟写入，避免同一个值走两次 XPC。
     func takeManualControl(at percent: Double) {
         log.info("user selected manual target percent=\(percent, privacy: .public) restoring=\(self.isWriting, privacy: .public)")
+        systemHandoffTask?.cancel()
+        systemHandoffTask = nil
+        monitor.boostRefresh()
         suppressManualApply = true
         settings.manualPercent = percent
         suppressManualApply = false
@@ -184,13 +190,43 @@ final class AppModel: ObservableObject {
         applyManualPercent(percent)
     }
 
+    /// “系统”档两段式交还：先把风扇降到最低转速并保持转动（随后选别的档位约 2 秒
+    /// 就能到位，不用等风扇从停转唤醒），5 秒内没有其他操作再完全交给 macOS，
+    /// 低温时风扇可以停转。“系统”立即高亮。
+    func selectSystemPreset() {
+        guard helperReady else {
+            lastActionMessage = helperStatusSummary
+            return
+        }
+        guard !isWriting else { return }
+        log.info("user selected system control; staging at minimum speed before handoff")
+        monitor.boostRefresh()
+        systemHandoffTask?.cancel()
+        let floor = ManualPreset.quiet.percent(in: manualPercentRange)
+        suppressManualApply = true
+        settings.manualPercent = floor
+        suppressManualApply = false
+        isManualControlActive = false
+        applyManualPercent(floor)
+        systemHandoffTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.systemHandoffDelaySeconds * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.systemHandoffTask = nil
+            self.log.info("no further input; handing fans to macOS")
+            self.restoreAutomatic()
+        }
+    }
+
     func restoreAutomatic() {
+        systemHandoffTask?.cancel()
+        systemHandoffTask = nil
         guard helperReady else {
             lastActionMessage = helperStatusSummary
             return
         }
         guard !isWriting else { return }
         log.info("user selected system control")
+        monitor.boostRefresh()
         manualApplyTask?.cancel()
         stopCurveRun()
         curveSuspended = true
@@ -468,6 +504,9 @@ final class AppModel: ObservableObject {
     }
 
     private func handleControlModeChange(_ mode: FanControlMode) {
+        monitor.boostRefresh()
+        systemHandoffTask?.cancel()
+        systemHandoffTask = nil
         switch mode {
         case .manual:
             pendingModeActivationAfterHelperReady = !helperReady
@@ -504,6 +543,9 @@ final class AppModel: ObservableObject {
 
     private func scheduleManualApply(percent: Double) {
         guard !suppressManualApply else { return }
+        // 拖动滑块也算“有操作”：取消待执行的系统交还。
+        systemHandoffTask?.cancel()
+        systemHandoffTask = nil
         guard settings.controlMode == .manual else { return }
         manualApplyTask?.cancel()
         guard helperReady else {

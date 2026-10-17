@@ -14,6 +14,8 @@
 "popover.quit.short" = "Salir";
 "popover.about.short" = "Acerca de";
 "popover.fan_fallback" = "Ventilador %d";
+"popover.fan.target" = "→ Objetivo %@";
+"popover.fan.starting" = "Arrancando";
 "popover.temperature.caption" = "Temperatura del chip · %@";
 
 /* Banners */
@@ -213,6 +215,10 @@
 "module.apps.collecting" = "Midiendo…";
 "module.apps.show_more" = "Ver más";
 "module.apps.show_less" = "Ver menos";
+"module.apps.other_processes" = "%d procesos más";
+"module.apps.breakdown_hint" = "Muestra cuánto usa cada uno de sus procesos";
+"module.apps.expanded" = "Desplegado";
+"module.apps.collapsed" = "Plegado";
 "module.memory.used" = "Usada";
 "module.memory.free" = "Disponible";
 "module.memory.pressure" = "Presión";
@@ -371,3 +377,14 @@
 "settings.display.battery.unavailable.detail" = "Los Mac de escritorio no tienen batería interna, así que el módulo de batería no está disponible y nunca aparece en la barra de menús.";
 "settings.display.battery.color.caption" = "Por carga pinta la batería de rosa por debajo del 20 %, ámbar hasta el 50 % y cian por encima.";
 "settings.display.battery.refresh_note" = "Los datos de la batería se actualizan cuando macOS informa de un cambio, con un refresco de respaldo cada minuto; sin sondeo por segundo.";
+
+/* Menu bar module display style */
+"settings.display.modules.style" = "Estilo de visualización";
+"settings.display.modules.style.caption" = "Compacto dibuja cada módulo en dos líneas pequeñas sin gráfica, así varios módulos ocupan mucho menos espacio en la barra de menús.";
+"module.display_style.auto" = "Automático";
+"module.display_style.auto.caption" = "Compacto con 3 o más módulos";
+"module.display_style.chart" = "Gráfica";
+"module.display_style.chart.caption" = "Valor y gráfica de tendencia";
+"module.display_style.compact" = "Compacto";
+"module.display_style.compact.caption" = "Solo valores, en dos líneas";
+"settings.display.modules.graph.compact_note" = "La barra de menús usa el estilo compacto y oculta las gráficas; la longitud se aplica al volver al estilo Gráfica.";

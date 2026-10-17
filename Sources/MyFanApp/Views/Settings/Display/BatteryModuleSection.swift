@@ -93,7 +93,8 @@ struct LiveBatteryModulePreview: View {
         BatteryModuleSegment(
             percent: battery.snapshot?.percent ?? 76,
             isCharging: battery.snapshot?.state == .charging,
-            mode: settings.batteryColorMode
+            mode: settings.batteryColorMode,
+            compact: settings.usesCompactModules
         )
         .frame(height: 22)
     }

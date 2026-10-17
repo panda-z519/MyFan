@@ -27,8 +27,8 @@ struct MemoryModuleDetailView: View {
                     ModuleHeaderValue(text: stats.snapshot.memoryPercent.map { AppFormatters.percent($0) } ?? "--%")
                     Text(
                         "module.memory.of_total".localized(
-                            AppFormatters.gigabytes(stats.snapshot.memoryUsedBytes),
-                            AppFormatters.gigabytes(stats.snapshot.memoryTotalBytes)
+                            AppFormatters.memoryGigabytes(stats.snapshot.memoryUsedBytes),
+                            AppFormatters.memoryGigabytes(stats.snapshot.memoryTotalBytes)
                         )
                     )
                     .font(.caption2)
@@ -54,11 +54,11 @@ struct MemoryModuleDetailView: View {
             ModuleCard {
                 ModuleInfoRow(
                     label: "module.memory.used".localized,
-                    value: AppFormatters.gigabytes(stats.snapshot.memoryUsedBytes)
+                    value: AppFormatters.memoryGigabytes(stats.snapshot.memoryUsedBytes)
                 )
                 ModuleInfoRow(
                     label: "module.memory.free".localized,
-                    value: AppFormatters.gigabytes(availableBytes)
+                    value: AppFormatters.memoryGigabytes(availableBytes)
                 )
                 HStack(spacing: 8) {
                     Text("module.memory.pressure".localized)
@@ -72,7 +72,7 @@ struct MemoryModuleDetailView: View {
             TopAppsCard(
                 title: "module.apps.memory".localized,
                 apps: processes.topMemoryApps,
-                valueText: { AppFormatters.memoryAmount($0.memoryBytes) },
+                valueText: { AppFormatters.memoryGigabytes($0.memoryBytes) },
                 fraction: { Double($0.memoryBytes) / barScale },
                 tint: tint,
                 isExpanded: $isExpanded

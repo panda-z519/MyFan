@@ -2,24 +2,164 @@ import AppKit
 import Darwin
 import Foundation
 
-struct AppResourceUsage: Identifiable {
-    let pid: pid_t
-    let name: String
-    /// Icon of the owning .app (helpers resolve to their outer app); nil
-    /// means the process has no app bundle and the row shows a placeholder.
-    let icon: NSImage?
+/// The two figures every row of the top lists carries, so app rows and their
+/// per-process breakdown rows share one value / bar formatter.
+protocol ResourceAmounts {
     /// Activity Monitor convention: 100 means one full core.
-    var cpuPercent: Double
-    var memoryBytes: UInt64
+    var cpuPercent: Double { get }
+    /// `phys_footprint` — what Activity Monitor's Memory column shows.
+    var memoryBytes: UInt64 { get }
+}
 
-    var id: pid_t { pid }
+/// One process inside an app's breakdown, or the "N other processes" tail.
+struct ProcessUsage: Identifiable, ResourceAmounts, Equatable {
+    /// "<pid>", or "others" for the merged tail.
+    let id: String
+    let name: String
+    /// nil for the merged tail.
+    let pid: pid_t?
+    /// 1 for a single process; the merged tail's process count otherwise.
+    let processCount: Int
+    let cpuPercent: Double
+    let memoryBytes: UInt64
+
+    var isOthers: Bool { pid == nil }
+}
+
+/// One row of the top lists: an app with every process it owns summed, or a
+/// lone process that belongs to no app.
+struct AppResourceUsage: Identifiable, ResourceAmounts {
+    /// Owning .app bundle path, or "pid:<n>" for a lone process.
+    let id: String
+    let name: String
+    /// Icon of the owning .app; nil means the row is a lone process without
+    /// an app bundle and shows a placeholder.
+    let icon: NSImage?
+    /// Activity Monitor convention: 100 means one full core. Summed over the
+    /// group's processes.
+    var cpuPercent: Double
+    /// Summed `phys_footprint` — the figure Activity Monitor's Memory column
+    /// shows per process.
+    var memoryBytes: UInt64
+    /// The group's processes, busiest first by the list's own metric: at
+    /// most `AppGrouping.breakdownLimit` rows plus one merged tail. Empty
+    /// for a lone process — there is nothing to break down.
+    var processes: [ProcessUsage] = []
+}
+
+/// Groups processes under the app that owns them, so an app with dozens of
+/// helper / renderer processes (Chrome, Electron apps, Claude) reports its
+/// real total instead of only its main process.
+enum AppGrouping {
+    /// `/Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper`
+    /// → `/Applications/Foo.app`. Nil when no path component is an .app.
+    static func outermostAppBundlePath(_ executablePath: String) -> String? {
+        var bundle = ""
+        for component in executablePath.split(separator: "/", omittingEmptySubsequences: true) {
+            bundle += "/" + component
+            if component.hasSuffix(".app") { return bundle }
+        }
+        return nil
+    }
+
+    /// The app a process counts toward. `lineage` is the executable paths
+    /// from the process itself up through its parents (launchd excluded);
+    /// the topmost .app wins, so a CLI an app spawned (and that CLI's own
+    /// children) count toward the app that launched it. Processes with no
+    /// .app in their lineage — XPC services such as WebKit's WebContent —
+    /// fall back to the app of their responsible process.
+    static func ownerAppPath(lineage: [String?], responsiblePath: String?) -> String? {
+        for path in lineage.reversed() {
+            if let path, let app = outermostAppBundlePath(path) { return app }
+        }
+        return responsiblePath.flatMap(outermostAppBundlePath)
+    }
+
+    enum Metric {
+        case cpu
+        case memory
+    }
+
+    /// Processes listed under an expanded app before the rest merge into
+    /// "N other processes".
+    static let breakdownLimit = 8
+
+    struct Member: Equatable {
+        let pid: pid_t
+        let ownerAppPath: String?
+        let cpuPercent: Double
+        let memoryBytes: UInt64
+    }
+
+    struct Group: Equatable {
+        let key: String
+        let ownerAppPath: String?
+        /// Lowest pid in the group; names lone processes.
+        let firstPID: pid_t
+        var cpuPercent: Double
+        var memoryBytes: UInt64
+        var processCount: Int
+        var members: [Member] = []
+    }
+
+    /// The busiest `limit` members by `metric` (ties broken by pid so rows
+    /// do not swap between samples), plus the remainder summed, if any.
+    static func breakdown(
+        of members: [Member],
+        by metric: Metric,
+        limit: Int = breakdownLimit
+    ) -> (shown: [Member], others: (count: Int, cpuPercent: Double, memoryBytes: UInt64)?) {
+        let sorted = members.sorted { lhs, rhs in
+            let (left, right) =
+                metric == .cpu
+                ? (lhs.cpuPercent, rhs.cpuPercent)
+                : (Double(lhs.memoryBytes), Double(rhs.memoryBytes))
+            return left != right ? left > right : lhs.pid < rhs.pid
+        }
+        let shown = Array(sorted.prefix(limit))
+        let rest = sorted.dropFirst(limit)
+        guard !rest.isEmpty else { return (shown, nil) }
+        return (
+            shown,
+            (rest.count, rest.reduce(0) { $0 + $1.cpuPercent }, rest.reduce(0) { $0 + $1.memoryBytes })
+        )
+    }
+
+    static func groupKey(for member: Member) -> String {
+        member.ownerAppPath ?? "pid:\(member.pid)"
+    }
+
+    static func aggregate(_ members: [Member]) -> [Group] {
+        var groups: [String: Group] = [:]
+        for member in members {
+            let key = groupKey(for: member)
+            if var group = groups[key] {
+                group.cpuPercent += member.cpuPercent
+                group.memoryBytes += member.memoryBytes
+                group.processCount += 1
+                group.members.append(member)
+                if member.pid < group.firstPID {
+                    group = Group(
+                        key: key, ownerAppPath: group.ownerAppPath, firstPID: member.pid,
+                        cpuPercent: group.cpuPercent, memoryBytes: group.memoryBytes,
+                        processCount: group.processCount, members: group.members)
+                }
+                groups[key] = group
+            } else {
+                groups[key] = Group(
+                    key: key, ownerAppPath: member.ownerAppPath, firstPID: member.pid,
+                    cpuPercent: member.cpuPercent, memoryBytes: member.memoryBytes, processCount: 1,
+                    members: [member])
+            }
+        }
+        return Array(groups.values)
+    }
 }
 
 /// Samples per-process CPU and memory (`proc_pid_rusage`) across every
 /// process the user can read — GUI apps, helpers, and command-line work like
-/// compilers — so the top lists match Activity Monitor instead of only
-/// counting regular applications. Only polls while a CPU/RAM detail popover
-/// is open.
+/// compilers — and sums them per owning app (`AppGrouping`). Only polls while
+/// a CPU/RAM detail popover is open.
 @MainActor
 final class ProcessStatsMonitor: ObservableObject {
     /// Rows shown collapsed / after "Show more".
@@ -38,13 +178,17 @@ final class ProcessStatsMonitor: ObservableObject {
     /// depends on.
     private var clientCount = 0
     private var previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)] = [:]
-    /// Names and icons are stable per pid; cached so each tick only pays the
-    /// NSRunningApplication lookup for processes it has not seen.
-    private var identityCache: [pid_t: (name: String, icon: NSImage?)] = [:]
-    /// Row-sized icon per .app bundle path. Survives stop() so reopening a
-    /// popover, or a helper relaunching under a new pid, never refetches the
-    /// icon; bounded by the number of distinct apps the user runs.
-    private var bundleIconCache: [String: NSImage] = [:]
+    /// Owner and fallback name are stable per pid; cached so each sweep only
+    /// walks the parent chain and resolves names for pids it has not seen.
+    private var processCache: [pid_t: ProcessIdentity] = [:]
+    /// Display name and row-sized icon per .app bundle path. Survives stop()
+    /// so reopening a popover never refetches; bounded by the number of
+    /// distinct apps the user runs.
+    private var appIdentityCache: [String: (name: String, icon: NSImage)] = [:]
+    /// Breakdown row names per pid ("Claude Helper (Renderer)"), resolved
+    /// only for processes that actually appear in a breakdown; pruned with
+    /// `processCache`.
+    private var processNameCache: [pid_t: String] = [:]
     private let readQueue = DispatchQueue(label: "io.github.pandaz519.MyFan.processstats.read", qos: .utility)
 
     func start() {
@@ -71,36 +215,35 @@ final class ProcessStatsMonitor: ObservableObject {
         guard clientCount == 0 else { return }
         pollTask?.cancel()
         pollTask = nil
-        identityCache = [:]
+        processCache = [:]
+        processNameCache = [:]
     }
 
     private func sampleNow() async {
-        // The syscall sweep (hundreds of pids every tick) runs off the main
-        // thread; only NSRunningApplication identity resolution — main-thread
-        // API — happens here, and the cache limits that to unseen pids.
+        // The syscall sweep (hundreds of pids every tick, plus parent-chain
+        // walks for unseen ones) runs off the main thread; only app names and
+        // icons — main-thread API — resolve here, cached per app.
         let batch = await Self.readSamplesAsync(
             previousCPUTimes: previousCPUTimes,
-            namedPIDs: Set(identityCache.keys),
+            knownPIDs: Set(processCache.keys),
             queue: readQueue
         )
         // stop() can land while the sweep is off-main; a stale publish would
         // repopulate the cache it just cleared.
         guard !Task.isCancelled else { return }
 
-        var usages: [AppResourceUsage] = []
+        var members: [AppGrouping.Member] = []
         var nextCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)] = [:]
-        var nextIdentityCache: [pid_t: (name: String, icon: NSImage?)] = [:]
+        var nextProcessCache: [pid_t: ProcessIdentity] = [:]
 
         for sample in batch.samples {
-            guard let identity = identityCache[sample.pid] ?? self.identity(for: sample) else { continue }
-            nextIdentityCache[sample.pid] = identity
+            guard let identity = processCache[sample.pid] ?? sample.identity else { continue }
+            nextProcessCache[sample.pid] = identity
             nextCPUTimes[sample.pid] = (sample.cpuNanoseconds, batch.readAt)
-
-            usages.append(
-                AppResourceUsage(
+            members.append(
+                AppGrouping.Member(
                     pid: sample.pid,
-                    name: identity.name,
-                    icon: identity.icon,
+                    ownerAppPath: identity.ownerAppPath,
                     cpuPercent: sample.cpuPercent,
                     memoryBytes: sample.memoryBytes
                 )
@@ -108,40 +251,96 @@ final class ProcessStatsMonitor: ObservableObject {
         }
 
         previousCPUTimes = nextCPUTimes
-        identityCache = nextIdentityCache
-        topCPUApps = Array(usages.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(Self.expandedCount))
-        topMemoryApps = Array(usages.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(Self.expandedCount))
+        processCache = nextProcessCache
+        processNameCache = processNameCache.filter { nextProcessCache[$0.key] != nil }
+
+        // Breakdowns ride on this same sweep: no extra timer or syscalls, and
+        // only the listed apps' top processes get a name lookup.
+        let groups = AppGrouping.aggregate(members)
+        let topCPU = groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(Self.expandedCount)
+        let topMemory = groups.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(Self.expandedCount)
+        topCPUApps = topCPU.compactMap { usage(for: $0, metric: .cpu) }
+        topMemoryApps = topMemory.compactMap { usage(for: $0, metric: .memory) }
     }
 
-    /// GUI apps keep their localized name; everything else falls back to the
-    /// BSD process name (compilers, daemons, helpers). The icon always comes
-    /// from the outermost .app on the executable path, so "Chrome Helper
-    /// (Renderer)" shows Chrome's icon instead of a generic one.
-    private func identity(for sample: RawProcessSample) -> (name: String, icon: NSImage?)? {
-        let application = NSRunningApplication(processIdentifier: sample.pid)
-        guard let name = application?.localizedName ?? sample.bsdName else { return nil }
-        let bundlePath =
-            sample.executablePath.flatMap(Self.outermostAppBundlePath)
-            ?? application?.bundleURL.flatMap { $0.pathExtension == "app" ? $0.path : nil }
-        return (name, bundlePath.map(icon(forAppBundle:)))
-    }
-
-    private func icon(forAppBundle path: String) -> NSImage {
-        if let cached = bundleIconCache[path] { return cached }
-        let icon = Self.rowSizedIcon(NSWorkspace.shared.icon(forFile: path))
-        bundleIconCache[path] = icon
-        return icon
-    }
-
-    /// `/Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper`
-    /// → `/Applications/Foo.app`. Nil when no path component is an .app.
-    nonisolated static func outermostAppBundlePath(_ executablePath: String) -> String? {
-        var bundle = ""
-        for component in executablePath.split(separator: "/", omittingEmptySubsequences: true) {
-            bundle += "/" + component
-            if component.hasSuffix(".app") { return bundle }
+    private func breakdown(of group: AppGrouping.Group, metric: AppGrouping.Metric) -> [ProcessUsage] {
+        guard group.members.count > 1 else { return [] }
+        let (shown, others) = AppGrouping.breakdown(of: group.members, by: metric)
+        var rows = shown.map { member in
+            ProcessUsage(
+                id: "\(member.pid)", name: processName(for: member.pid), pid: member.pid, processCount: 1,
+                cpuPercent: member.cpuPercent, memoryBytes: member.memoryBytes)
         }
-        return nil
+        if let others {
+            rows.append(
+                ProcessUsage(
+                    id: "others", name: "module.apps.other_processes".localized(others.count), pid: nil,
+                    processCount: others.count, cpuPercent: others.cpuPercent, memoryBytes: others.memoryBytes))
+        }
+        return rows
+    }
+
+    /// GUI helpers register with their full name ("Claude Helper (GPU)");
+    /// everything else keeps its BSD name.
+    private func processName(for pid: pid_t) -> String {
+        if let cached = processNameCache[pid] { return cached }
+        let name =
+            NSRunningApplication(processIdentifier: pid)?.localizedName
+            ?? processCache[pid]?.bsdName ?? "PID \(pid)"
+        processNameCache[pid] = name
+        return name
+    }
+
+    /// App groups show the app's name and icon; lone processes keep their
+    /// GUI name if they have one, else the BSD name, with no icon.
+    private func usage(for group: AppGrouping.Group, metric: AppGrouping.Metric) -> AppResourceUsage? {
+        let name: String
+        let icon: NSImage?
+        if let appPath = group.ownerAppPath {
+            let identity = appIdentity(forAppBundle: appPath)
+            (name, icon) = (identity.name, identity.icon)
+        } else {
+            guard
+                let fallback = NSRunningApplication(processIdentifier: group.firstPID)?.localizedName
+                    ?? processCache[group.firstPID]?.bsdName
+            else { return nil }
+            (name, icon) = (fallback, nil)
+        }
+        return AppResourceUsage(
+            id: group.key, name: name, icon: icon,
+            cpuPercent: group.cpuPercent, memoryBytes: group.memoryBytes,
+            processes: breakdown(of: group, metric: metric))
+    }
+
+    private func appIdentity(forAppBundle path: String) -> (name: String, icon: NSImage) {
+        if let cached = appIdentityCache[path] { return cached }
+        let identity = (
+            name: Self.appDisplayName(atPath: path),
+            icon: Self.rowSizedIcon(NSWorkspace.shared.icon(forFile: path))
+        )
+        appIdentityCache[path] = identity
+        return identity
+    }
+
+    /// The running app's localized name — the one Activity Monitor and the
+    /// Dock show ("Safari浏览器", "微信") — else the bundle's display name,
+    /// else the bundle file name without ".app".
+    private static func appDisplayName(atPath path: String) -> String {
+        let bundle = Bundle(path: path)
+        if let identifier = bundle?.bundleIdentifier,
+            let name = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+                .first(where: { $0.bundleURL?.standardizedFileURL.path == path })?.localizedName
+        {
+            return name
+        }
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let name = bundle?.localizedInfoDictionary?[key] as? String ?? bundle?.infoDictionary?[key] as? String,
+                !name.isEmpty
+            {
+                return name
+            }
+        }
+        return ((path as NSString).lastPathComponent as NSString).deletingPathExtension
     }
 
     /// Workspace icons carry every representation up to 1024 px; rasterizing
@@ -173,17 +372,23 @@ final class ProcessStatsMonitor: ObservableObject {
 
     nonisolated private static func readSamplesAsync(
         previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
-        namedPIDs: Set<pid_t>,
+        knownPIDs: Set<pid_t>,
         queue: DispatchQueue
     ) async -> ProcessSampleBatch {
         await withCheckedContinuation { (continuation: CheckedContinuation<ProcessSampleBatch, Never>) in
             queue.async {
                 continuation.resume(
-                    returning: ProcessSampler.readSamples(previousCPUTimes: previousCPUTimes, namedPIDs: namedPIDs)
+                    returning: ProcessSampler.readSamples(previousCPUTimes: previousCPUTimes, knownPIDs: knownPIDs)
                 )
             }
         }
     }
+}
+
+/// What a pid is: the app it counts toward and its own BSD name.
+private struct ProcessIdentity: Sendable {
+    let ownerAppPath: String?
+    let bsdName: String?
 }
 
 private struct RawProcessSample: Sendable {
@@ -191,11 +396,9 @@ private struct RawProcessSample: Sendable {
     let cpuNanoseconds: UInt64
     let cpuPercent: Double
     let memoryBytes: UInt64
-    /// Resolved off-main via proc_name; nil for pids the caller already named.
-    let bsdName: String?
-    /// Resolved off-main via proc_pidpath; nil for pids the caller already
-    /// named or whose path is unreadable.
-    let executablePath: String?
+    /// Resolved off-main only for pids the caller has not seen; nil for known
+    /// pids, and for unseen ones with neither an owning app nor a name.
+    let identity: ProcessIdentity?
 }
 
 private struct ProcessSampleBatch: Sendable {
@@ -203,9 +406,22 @@ private struct ProcessSampleBatch: Sendable {
     let readAt: Date
 }
 
-/// Raw pid sweep (proc_listallpids + per-pid rusage + BSD names). Only ever
-/// runs on the monitor's read queue, never the main thread.
+/// Raw pid sweep (proc_listallpids + per-pid rusage, plus names and the
+/// parent chain for unseen pids). Only ever runs on the monitor's read queue,
+/// never the main thread.
 private enum ProcessSampler {
+    private typealias ResponsiblePIDFunction = @convention(c) (pid_t) -> pid_t
+    /// libsystem's responsibility lookup (what Activity Monitor uses to tie
+    /// XPC services to their app). Not in the public headers, so resolved at
+    /// runtime; grouping just skips that fallback if it ever disappears.
+    private static let responsiblePID: ResponsiblePIDFunction? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid")
+        else { return nil }
+        return unsafeBitCast(symbol, to: ResponsiblePIDFunction.self)
+    }()
+    /// Parent-chain walks stop here; real chains are a handful deep.
+    private static let maxLineageDepth = 16
+
     private static let machTimebaseFactor: Double = {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
@@ -215,10 +431,12 @@ private enum ProcessSampler {
 
     static func readSamples(
         previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
-        namedPIDs: Set<pid_t>
+        knownPIDs: Set<pid_t>
     ) -> ProcessSampleBatch {
         let now = Date()
         var samples: [RawProcessSample] = []
+        // Shared by every unseen pid's walk this sweep: siblings share parents.
+        var lineageMemo: [pid_t: (parent: pid_t, path: String?)] = [:]
 
         for pid in allPIDs() where pid > 0 {
             // Other users' and most system processes refuse the rusage read;
@@ -233,16 +451,13 @@ private enum ProcessSampler {
                 }
             }
 
-            let isNamed = namedPIDs.contains(pid)
-            let path = isNamed ? nil : executablePath(pid: pid)
             samples.append(
                 RawProcessSample(
                     pid: pid,
                     cpuNanoseconds: raw.cpuNanoseconds,
                     cpuPercent: cpuPercent,
                     memoryBytes: raw.memoryBytes,
-                    bsdName: isNamed ? nil : processName(pid: pid, executablePath: path),
-                    executablePath: path
+                    identity: knownPIDs.contains(pid) ? nil : identity(pid: pid, memo: &lineageMemo)
                 )
             )
         }
@@ -259,6 +474,38 @@ private enum ProcessSampler {
         }
         guard filled > 0 else { return [] }
         return Array(pids.prefix(Int(filled)))
+    }
+
+    private static func identity(
+        pid: pid_t,
+        memo: inout [pid_t: (parent: pid_t, path: String?)]
+    ) -> ProcessIdentity? {
+        var lineage: [String?] = []
+        var current = pid
+        for _ in 0..<maxLineageDepth {
+            let node = memo[current] ?? (parentPID(current), executablePath(pid: current))
+            memo[current] = node
+            lineage.append(node.path)
+            // launchd (1) and the kernel (0) own everything; stop below them.
+            guard node.parent > 1, node.parent != current else { break }
+            current = node.parent
+        }
+
+        var responsiblePath: String?
+        if let responsible = responsiblePID?(pid), responsible > 1, responsible != pid {
+            responsiblePath = memo[responsible]?.path ?? executablePath(pid: responsible)
+        }
+        let owner = AppGrouping.ownerAppPath(lineage: lineage, responsiblePath: responsiblePath)
+        let name = processName(pid: pid, executablePath: lineage.first ?? nil)
+        guard owner != nil || name != nil else { return nil }
+        return ProcessIdentity(ownerAppPath: owner, bsdName: name)
+    }
+
+    private static func parentPID(_ pid: pid_t) -> pid_t {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return 0 }
+        return pid_t(info.pbsi_ppid)
     }
 
     private static func processName(pid: pid_t, executablePath: String?) -> String? {

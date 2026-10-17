@@ -208,13 +208,14 @@ private final class SystemLoadSampler: @unchecked Sendable {
         }
         guard result == KERN_SUCCESS else { return nil }
 
-        // Mirrors Activity Monitor's "Memory Used": app memory (internal minus
-        // purgeable) plus wired plus compressed.
-        let pageSize = UInt64(vm_kernel_page_size)
-        let internalPages = UInt64(stats.internal_page_count)
-        let appPages = internalPages - min(internalPages, UInt64(stats.purgeable_count))
-        let usedPages = appPages + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)
-        return usedPages * pageSize
+        // Mirrors Activity Monitor's "Memory Used" (see SystemLoadRules).
+        return SystemLoadRules.memoryUsedBytes(
+            internalPages: UInt64(stats.internal_page_count),
+            purgeablePages: UInt64(stats.purgeable_count),
+            wiredPages: UInt64(stats.wire_count),
+            compressorPages: UInt64(stats.compressor_page_count),
+            pageSize: UInt64(vm_kernel_page_size)
+        )
     }
 
     private static func readMemoryPressureLevel() -> Int? {

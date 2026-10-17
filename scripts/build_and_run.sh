@@ -14,7 +14,7 @@ HELPER_NAME="MyFanHelper"
 BUNDLE_ID="io.github.pandaz519.MyFan"
 MIN_SYSTEM_VERSION="13.0"
 # Overridable for local update-flow testing (fake higher version builds).
-APP_VERSION="${APP_VERSION:-1.0.0}"
+APP_VERSION="${APP_VERSION:-1.0.1}"
 APP_BUILD="${APP_BUILD:-23}"
 # Sparkle in-app updates: public feed + EdDSA public key. The private key
 # lives in the SPARKLE_ED_PRIVATE_KEY GitHub secret (release workflow) and in

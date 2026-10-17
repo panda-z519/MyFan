@@ -14,6 +14,8 @@
 "popover.quit.short" = "退出";
 "popover.about.short" = "关于";
 "popover.fan_fallback" = "风扇 %d";
+"popover.fan.target" = "→ 目标 %@";
+"popover.fan.starting" = "启动中";
 "popover.temperature.caption" = "芯片温度 · %@";
 
 /* Banners */
@@ -213,6 +215,10 @@
 "module.apps.collecting" = "正在测量…";
 "module.apps.show_more" = "显示更多";
 "module.apps.show_less" = "收起";
+"module.apps.other_processes" = "其他 %d 个进程";
+"module.apps.breakdown_hint" = "显示它下面各个进程的占用";
+"module.apps.expanded" = "已展开";
+"module.apps.collapsed" = "已收起";
 "module.memory.used" = "已用";
 "module.memory.free" = "可用";
 "module.memory.pressure" = "内存压力";
@@ -371,3 +377,14 @@
 "settings.display.battery.unavailable.detail" = "台式 Mac 没有内置电池，因此电池模块不可用，也不会出现在菜单栏中。";
 "settings.display.battery.color.caption" = "“按电量”在低于 20% 时显示玫红，20%–50% 显示琥珀色，其余显示青色。";
 "settings.display.battery.refresh_note" = "电池数据在 macOS 报告变化时更新，另有每分钟一次的兜底刷新，不会逐秒轮询。";
+
+/* 菜单栏模块显示样式 */
+"settings.display.modules.style" = "显示样式";
+"settings.display.modules.style.caption" = "“精简”把每个模块画成两行小字、不显示走势图，开多个模块时菜单栏占用明显更短。";
+"module.display_style.auto" = "自动";
+"module.display_style.auto.caption" = "开 3 个及以上模块时精简";
+"module.display_style.chart" = "图表";
+"module.display_style.chart.caption" = "数值加走势图";
+"module.display_style.compact" = "精简";
+"module.display_style.compact.caption" = "只显示数值，两行排列";
+"settings.display.modules.graph.compact_note" = "菜单栏当前使用精简样式，不显示走势图；切回“图表”样式后此长度生效。";

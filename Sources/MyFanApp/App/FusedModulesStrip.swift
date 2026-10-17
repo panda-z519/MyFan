@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 /// The system modules at Together spacing: every enabled module renders to
-/// the left of the fan inside the fan's own status item, so the whole group
+/// the right of the fan inside the fan's own status item (fan first), so the whole group
 /// is one menu bar item that ⌘-drag moves together. Clicks stay per module —
 /// each click on a module segment opens that module's detail popover,
 /// anchored to the segment, using the frames the label reports back from
@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     private let model: AppModel
+    private let display: MenuBarModulesDisplay
     private let networkInfoMonitor: NetworkInfoMonitor
     private weak var host: StatusItemController?
     /// Injected by the coordinator so the detail-view construction lives in
@@ -20,7 +21,15 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     private let hostingView: NSHostingView<AnyView>
     private var popovers: [SystemModuleKind: NSPopover] = [:]
     private var segmentFrames: [SystemModuleKind: CGRect] = [:]
+    private var widthConstraint: NSLayoutConstraint?
     private(set) var modules: [SystemModuleKind]
+
+    /// 模块条宽度：由各段上报的位置算出，只在布局（样式、模块、间距）变化时
+    /// 更新；风扇每次刷新都直接读它，不再让 SwiftUI 重新测量整条。
+    private(set) var contentWidth: CGFloat = 0
+    private static let contentHeight: CGFloat = 22
+    /// FusedModulesStatusLabel 两侧的内边距。
+    private static let horizontalPadding: CGFloat = 2
     private var cancellables = Set<AnyCancellable>()
 
     var view: NSView { hostingView }
@@ -31,12 +40,14 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
 
     init(
         model: AppModel,
+        display: MenuBarModulesDisplay,
         networkInfoMonitor: NetworkInfoMonitor,
         modules: [SystemModuleKind],
         host: StatusItemController,
         makeDetail: @escaping (SystemModuleKind) -> AnyView
     ) {
         self.model = model
+        self.display = display
         self.networkInfoMonitor = networkInfoMonitor
         self.modules = modules
         self.host = host
@@ -45,6 +56,16 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
 
         super.init()
 
+        // 不让 NSHostingView 自己维护尺寸约束：状态项每次重绘快照时都会触发
+        // minSize → 整条文字重新测量。尺寸改由下面的固定约束给出。
+        hostingView.sizingOptions = []
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        let width = hostingView.widthAnchor.constraint(equalToConstant: 1)
+        NSLayoutConstraint.activate([
+            width,
+            hostingView.heightAnchor.constraint(equalToConstant: Self.contentHeight),
+        ])
+        widthConstraint = width
         hostingView.rootView = makeLabel()
         syncPopovers()
 
@@ -64,6 +85,10 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
         rebuildViews()
     }
 
+    func fanDidTick() {
+        display.fanDidTick()
+    }
+
     func rebuildViews() {
         hostingView.rootView = makeLabel()
         for (module, popover) in popovers where popover.contentViewController != nil {
@@ -81,18 +106,26 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     private func makeLabel() -> AnyView {
         AnyView(
             FusedModulesStatusLabel(
-                stats: model.systemStats,
+                display: display,
                 settings: model.settings,
                 modules: modules
             )
+            // 只在各段位置变化（布局变化）时触发；数值刷新不会改变位置。
             .onPreferenceChange(ModuleSegmentFramesKey.self) { [weak self] frames in
                 Task { @MainActor in
-                    guard let self else { return }
-                    self.segmentFrames = frames
-                    self.host?.leadingContentDidResize()
+                    self?.applySegmentFrames(frames)
                 }
             }
         )
+    }
+
+    private func applySegmentFrames(_ frames: [SystemModuleKind: CGRect]) {
+        segmentFrames = frames
+        let width = ceil((frames.values.map(\.maxX).max() ?? 0) + Self.horizontalPadding)
+        guard abs(width - contentWidth) > 0.5 else { return }
+        contentWidth = width
+        widthConstraint?.constant = max(1, width)
+        host?.leadingContentDidResize()
     }
 
     // MARK: - Popovers
@@ -130,10 +163,19 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
 
     func handleClick(in button: NSStatusBarButton) -> Bool {
         guard let x = clickX(in: button) else { return false }
-        // The fan starts half a gap past the strip; anything beyond is its.
-        guard x <= hostingView.bounds.maxX + ModuleSpacingLevel.fusedModuleGap / 2 else { return false }
+        // 风扇在模块条左侧：落在风扇上（含间距左半边）的点击交还给风扇。
+        let target = MenuBarModuleLayoutRules.clickTarget(
+            atX: x,
+            fanGap: ModuleSpacingLevel.fusedModuleGap,
+            segmentFrames: segmentFrames,
+            fallback: modules.first
+        )
+        guard target != .fan else { return false }
 
-        let clicked = clickedModule(atX: x)
+        var clicked: SystemModuleKind?
+        if case .module(let module) = target {
+            clicked = module
+        }
         if let shown = popovers.first(where: { $0.value.isShown }) {
             shown.value.performClose(nil)
             guard shown.key != clicked else { return true }
@@ -166,22 +208,6 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
             return nil
         }
         return hostingView.convert(pointInWindow, from: nil).x
-    }
-
-    /// Segment whose horizontal range is nearest to the click; clicks in the
-    /// gaps resolve to the closest neighbor.
-    private func clickedModule(atX x: CGFloat) -> SystemModuleKind? {
-        guard !segmentFrames.isEmpty else { return modules.first }
-        let nearest = segmentFrames.min { lhs, rhs in
-            distance(from: x, to: lhs.value) < distance(from: x, to: rhs.value)
-        }
-        return nearest?.key ?? modules.first
-    }
-
-    private func distance(from x: CGFloat, to frame: CGRect) -> CGFloat {
-        if x < frame.minX { return frame.minX - x }
-        if x > frame.maxX { return x - frame.maxX }
-        return 0
     }
 
     private func anchorRect(for module: SystemModuleKind, in button: NSStatusBarButton) -> NSRect {

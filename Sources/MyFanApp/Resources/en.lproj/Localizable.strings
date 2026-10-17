@@ -14,6 +14,8 @@
 "popover.quit.short" = "Quit";
 "popover.about.short" = "About";
 "popover.fan_fallback" = "Fan %d";
+"popover.fan.target" = "→ Target %@";
+"popover.fan.starting" = "Starting";
 "popover.temperature.caption" = "Chip temperature · %@";
 
 /* Banners */
@@ -213,6 +215,10 @@
 "module.apps.collecting" = "Measuring...";
 "module.apps.show_more" = "Show more";
 "module.apps.show_less" = "Show less";
+"module.apps.other_processes" = "%d other processes";
+"module.apps.breakdown_hint" = "Shows how much each of its processes uses";
+"module.apps.expanded" = "Expanded";
+"module.apps.collapsed" = "Collapsed";
 "module.memory.used" = "Used";
 "module.memory.free" = "Available";
 "module.memory.pressure" = "Pressure";
@@ -371,3 +377,14 @@
 "settings.display.battery.unavailable.detail" = "Desktop Macs have no internal battery, so the battery module is unavailable and never appears in the menu bar.";
 "settings.display.battery.color.caption" = "By charge turns the battery rose below 20%, amber up to 50%, and cyan above.";
 "settings.display.battery.refresh_note" = "Battery data updates when macOS reports a change, with a fallback refresh every minute — no per-second polling.";
+
+/* Menu bar module display style */
+"settings.display.modules.style" = "Display style";
+"settings.display.modules.style.caption" = "Compact draws each module as two small lines without the chart, so several modules take far less menu bar space.";
+"module.display_style.auto" = "Auto";
+"module.display_style.auto.caption" = "Compact with 3 or more modules";
+"module.display_style.chart" = "Chart";
+"module.display_style.chart.caption" = "Value plus trend chart";
+"module.display_style.compact" = "Compact";
+"module.display_style.compact.caption" = "Values only, two lines";
+"settings.display.modules.graph.compact_note" = "The menu bar is using the compact style, so charts are hidden; the length applies once you switch back to Chart.";

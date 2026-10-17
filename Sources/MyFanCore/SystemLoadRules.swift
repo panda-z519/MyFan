@@ -50,6 +50,22 @@ public enum SystemLoadRules {
         return Double(busy) / Double(total) * 100
     }
 
+    /// Activity Monitor's "Memory Used": app memory (anonymous/internal pages
+    /// minus purgeable) + wired + compressed (pages occupied by the
+    /// compressor). File-backed cache, inactive, and speculative pages are
+    /// reclaimable and deliberately left out. Inputs are `vm_statistics64`
+    /// page counts.
+    public static func memoryUsedBytes(
+        internalPages: UInt64,
+        purgeablePages: UInt64,
+        wiredPages: UInt64,
+        compressorPages: UInt64,
+        pageSize: UInt64
+    ) -> UInt64 {
+        let appPages = internalPages - min(internalPages, purgeablePages)
+        return (appPages + wiredPages + compressorPages) * pageSize
+    }
+
     /// Used-memory percent clamped to 0...100.
     public static func memoryUsedPercent(usedBytes: UInt64, totalBytes: UInt64) -> Double? {
         guard totalBytes > 0 else { return nil }

@@ -133,7 +133,8 @@ struct BatteryGlyph: View {
     }
 
     private var corner: CGFloat { height * 0.3 }
-    private var inset: CGFloat { 2 }
+    /// 精简样式的小图形内边距收一点，填充仍然看得清。
+    private var inset: CGFloat { height < 10 ? 1.5 : 2 }
     private var bodyWidth: CGFloat { width - 2.5 }
 
     private var fillWidth: CGFloat {
@@ -149,39 +150,61 @@ struct BatteryModuleSegment: View {
     let percent: Double?
     let isCharging: Bool
     let mode: BatteryColorMode
+    /// 精简样式：小电池图形在上、数值在下，与 CPU/内存的双行样式对齐。
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 3) {
-            // 隐藏的最宽模板让宽度在 9% → 100% 之间保持不变。
-            ZStack(alignment: .trailing) {
-                Text(verbatim: "100%")
-                    .hidden()
-                Text(BatteryFormatters.percent(percent))
+        if compact {
+            VStack(spacing: 1) {
+                glyph(width: 15, height: 7.5)
+                CompactPercentText(percent: percent)
             }
-            .font(.system(size: 10.5, weight: .semibold))
-            .monospacedDigit()
-
-            BatteryGlyph(
-                percent: percent,
-                isCharging: isCharging,
-                fill: BatteryColorResolver.menuBarFill(percent: percent, mode: mode),
-                outline: BatteryColorResolver.menuBarOutline(mode: mode)
-            )
+            .fixedSize()
+        } else {
+            HStack(spacing: 3) {
+                value
+                glyph(width: 22, height: 11)
+            }
+            .fixedSize()
         }
-        .fixedSize()
+    }
+
+    /// 隐藏的最宽模板让宽度在 9% → 100% 之间保持不变。
+    private var value: some View {
+        ZStack(alignment: .trailing) {
+            Text(verbatim: "100%")
+                .hidden()
+            Text(BatteryFormatters.percent(percent))
+        }
+        .font(.system(size: 10.5, weight: .semibold))
+        .monospacedDigit()
+    }
+
+    private func glyph(width: CGFloat, height: CGFloat) -> some View {
+        BatteryGlyph(
+            percent: percent,
+            isCharging: isCharging,
+            fill: BatteryColorResolver.menuBarFill(percent: percent, mode: mode),
+            outline: BatteryColorResolver.menuBarOutline(mode: mode),
+            width: width,
+            height: height
+        )
     }
 }
 
 /// 状态栏里的电池标签，观察电池数据和设置。
 struct BatteryModuleStatusLabel: View {
-    @ObservedObject var battery: BatteryMonitor
+    /// 只观察去重后的显示值（取整后的电量、是否充电）。
+    @ObservedObject var display: MenuBarModulesDisplay
     @ObservedObject var settings: AppSettingsStore
 
     var body: some View {
+        let values = display.values
         BatteryModuleSegment(
-            percent: battery.snapshot?.percent,
-            isCharging: battery.snapshot?.state == .charging,
-            mode: settings.batteryColorMode
+            percent: values.batteryPercent.map(Double.init),
+            isCharging: values.batteryCharging,
+            mode: settings.batteryColorMode,
+            compact: values.compact
         )
         .padding(.horizontal, settings.moduleSpacing.padding)
         .frame(height: 22)

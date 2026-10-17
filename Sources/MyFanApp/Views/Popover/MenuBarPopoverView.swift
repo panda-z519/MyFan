@@ -231,7 +231,7 @@ struct MenuBarPopoverView: View {
                 isSystemControl: !model.isManualControlActive,
                 isDisabled: !helperService.isReady,
                 compact: true,
-                selectSystem: { model.restoreAutomatic() },
+                selectSystem: { model.selectSystemPreset() },
                 applyManual: { model.takeManualControl(at: $0) }
             )
 

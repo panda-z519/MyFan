@@ -30,6 +30,7 @@ final class MetricStatusItemController: NSObject {
     private let popover = NSPopover()
     private let configuration: Configuration
     private var labelHostingView: NSHostingView<AnyView>?
+    private var labelWidthConstraint: NSLayoutConstraint?
     private var cancellables = Set<AnyCancellable>()
 
     init(configuration: Configuration) {
@@ -53,13 +54,23 @@ final class MetricStatusItemController: NSObject {
             button.setAccessibilityTitle(configuration.makeAccessibilityTitle())
 
             let hostingView = NSHostingView(rootView: wrappedLabel())
+            // 只在创建时测量一次；之后关掉 NSHostingView 自带的尺寸约束，
+            // 否则状态项每次重绘快照都会 minSize → 重新测量全部文字。
+            // 宽度变化（样式、间距、图表长度）由标签上报的宽度驱动。
+            let initialSize = hostingView.fittingSize
+            hostingView.sizingOptions = []
             hostingView.translatesAutoresizingMaskIntoConstraints = false
             button.addSubview(hostingView)
+            let width = hostingView.widthAnchor.constraint(equalToConstant: max(1, ceil(initialSize.width)))
             NSLayoutConstraint.activate([
                 hostingView.centerXAnchor.constraint(equalTo: button.centerXAnchor),
                 hostingView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                width,
+                hostingView.heightAnchor.constraint(equalToConstant: max(1, ceil(initialSize.height))),
             ])
             labelHostingView = hostingView
+            labelWidthConstraint = width
+            applyLength(labelWidth: initialSize.width)
         }
 
         // Rebuild both views when the app language changes.
@@ -69,8 +80,6 @@ final class MetricStatusItemController: NSObject {
                 self?.rebuildViews()
             }
             .store(in: &cancellables)
-
-        updateLength()
     }
 
     deinit {
@@ -84,7 +93,6 @@ final class MetricStatusItemController: NSObject {
         statusItem.button?.setAccessibilityTitle(configuration.makeAccessibilityTitle())
         labelHostingView?.rootView = wrappedLabel()
         (popover.contentViewController as? NSHostingController<AnyView>)?.rootView = detailRoot()
-        updateLength()
     }
 
     private func detailRoot() -> AnyView {
@@ -123,16 +131,14 @@ final class MetricStatusItemController: NSObject {
         }
     }
 
-    private func updateLength() {
-        guard let labelHostingView else { return }
-        applyLength(labelWidth: labelHostingView.fittingSize.width)
-    }
-
     private func applyLength(labelWidth: CGFloat) {
         guard labelWidth > 0 else { return }
         // No slack: at Together spacing the item hugs its content so the only
         // gap left is the system's own one between status items.
         let width = ceil(labelWidth)
+        if let labelWidthConstraint, abs(labelWidthConstraint.constant - width) > 0.5 {
+            labelWidthConstraint.constant = width
+        }
         if abs(statusItem.length - width) > 0.5 {
             statusItem.length = width
         }

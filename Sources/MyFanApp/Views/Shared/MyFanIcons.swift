@@ -17,7 +17,7 @@ enum MyFanGlyph: String, CaseIterable, Identifiable {
     // 手动档位
     case system, quiet, balanced, performance, full
     // 性能模式
-    case leaf, sparkle
+    case leaf, bolt, sparkle
     // 助手状态
     case shield, shieldCheck, shieldAlert, shieldWait, unlock
     // 状态与操作
@@ -253,17 +253,23 @@ extension MyFanGlyph {
             d.fill.poly([pt(12, 8.6), pt(7.6, 12.6), pt(10.6, 12.6), pt(9.8, 15.4), pt(14.2, 11.4), pt(11.2, 11.4)], closed: true)
 
         case .fan:
-            // 四片圆润后掠叶片，与应用图标、菜单栏图标的扇叶造型一致。
+            // 四片后掠叶片 + 带轴孔的轮毂，与菜单栏图标（FanIconRenderer）同一造型：
+            // 前缘较直、叶尖宽圆、后缘内凹。用实心填充而不是描边，小尺寸下才不会糊成“⌘”。
             var blade = Path()
-            blade.move(to: polar(center, 3.2, -38))
+            blade.move(to: polar(center, 2.4, -32))
             blade.addCurve(
-                to: polar(center, 9.8, 4), control1: polar(center, 7.4, -46), control2: polar(center, 10.4, -18))
+                to: polar(center, 10.4, -7), control1: polar(center, 5.5, -29), control2: polar(center, 9, -17))
             blade.addCurve(
-                to: polar(center, 3.2, 34), control1: polar(center, 9.3, 24), control2: polar(center, 6.2, 40))
-            for angle: CGFloat in [0, 90, 180, 270] {
-                d.stroke.addPath(blade.rotated(angle))
+                to: polar(center, 8.6, 38), control1: polar(center, 11.2, 11), control2: polar(center, 10.8, 32))
+            blade.addCurve(
+                to: polar(center, 2.4, 26), control1: polar(center, 6.2, 32), control2: polar(center, 3.6, 24))
+            blade.closeSubpath()
+            for angle: CGFloat in [45, 135, 225, 315] {
+                d.fill.addPath(blade.rotated(angle))
             }
-            d.fill.circle(center, 2.2)
+            // 轮毂顺时针、轴孔逆时针，非零环绕规则下轴孔镂空。
+            d.fill.addArc(center: center, radius: 3.6, startAngle: .zero, endAngle: .degrees(360), clockwise: false)
+            d.fill.addArc(center: center, radius: 1.3, startAngle: .zero, endAngle: .degrees(-360), clockwise: true)
 
         case .temperature:
             let cx: CGFloat = 10
@@ -354,7 +360,17 @@ extension MyFanGlyph {
             d.stroke.line(pt(17.4, 12), pt(21, 12))
             d.stroke.circle(pt(14, 12), 3.4)
 
-        case .gauge, .performance:
+        case .gauge:
+            // 速度表：底部开口的表盘 + 刻度点 + 偏右的指针，表示“性能”。
+            let hub = pt(12, 14.5)
+            d.stroke.arc(hub, 9.3, from: -122, to: 122)
+            for angle: CGFloat in [-78, -26, 26, 78] {
+                d.fill.circle(polar(hub, 6.1, angle), 1.1)
+            }
+            d.stroke.line(hub, polar(hub, 6.4, 52))
+            d.fill.circle(hub, 2.3)
+
+        case .performance:
             d = gaugeDrawing(needle: 52)
 
         case .balanced:
@@ -378,10 +394,20 @@ extension MyFanGlyph {
             )
 
         case .leaf:
-            d.stroke.move(to: pt(5, 19))
-            d.stroke.addCurve(to: pt(19.8, 4.2), control1: pt(3.8, 10.5), control2: pt(11, 4.2))
-            d.stroke.addCurve(to: pt(5, 19), control1: pt(19.8, 13), control2: pt(13.5, 20.2))
-            d.stroke.line(pt(3.2, 20.8), pt(12.5, 11.5))
+            // 饱满的叶片 + 弯曲叶脉 + 短叶柄，表示“节能”。
+            d.stroke.move(to: pt(6, 18))
+            d.stroke.addCurve(to: pt(19.5, 4.5), control1: pt(3.6, 10.2), control2: pt(10.4, 4.2))
+            d.stroke.addCurve(to: pt(6, 18), control1: pt(19.8, 13.6), control2: pt(13.8, 20.4))
+            d.stroke.move(to: pt(6, 18))
+            d.stroke.addQuadCurve(to: pt(15.2, 8.8), control: pt(9.6, 12.2))
+            d.stroke.line(pt(6, 18), pt(3.5, 20.5))
+
+        case .bolt:
+            // 闪电，表示“完整”性能。
+            d.stroke.poly(
+                [pt(13.8, 2.5), pt(5.2, 13.4), pt(11.2, 13.4), pt(10.2, 21.5), pt(18.8, 10.5), pt(12.8, 10.5)],
+                closed: true
+            )
 
         case .sparkle:
             d.stroke.move(to: pt(10.5, 3))

@@ -25,7 +25,7 @@ enum PerformanceMode: String, CaseIterable, Identifiable {
     var glyph: MyFanGlyph {
         switch self {
         case .efficient: return .leaf
-        case .full: return .sparkle
+        case .full: return .bolt
         }
     }
 }

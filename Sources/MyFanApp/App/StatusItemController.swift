@@ -3,11 +3,15 @@ import Combine
 import MyFanCore
 import SwiftUI
 
-/// Content that shares the fan's status item, drawn to the left of the fan.
+/// Content that shares the fan's status item, drawn to the right of the fan.
 @MainActor
 protocol FanItemLeadingContent: AnyObject {
     var view: NSView { get }
     var accessibilityTitle: String { get }
+    /// 缓存的内容宽度，只在布局变化时更新；风扇每次刷新时读取，不触发测量。
+    var contentWidth: CGFloat { get }
+    /// 风扇读数刚刷新：让模块把挂起的数值一起提交，同一状态项一秒只重绘一次。
+    func fanDidTick()
     /// Opens or closes the popover of the clicked segment; false when the
     /// click landed on the fan instead.
     func handleClick(in button: NSStatusBarButton) -> Bool
@@ -24,6 +28,9 @@ final class StatusItemController: NSObject {
     private var leadingContent: FanItemLeadingContent?
     private let fanSegment = FanSegmentView()
     private var standaloneHighlight: NSCell.StyleMask = []
+    /// 上次设给按钮的标题。AppKit 读回的 attributedTitle 会补上自己的属性，
+    /// 和新标题比较可能永远不相等，所以和自己记下的值比较。
+    private var lastButtonTitle: NSAttributedString?
 
     var autosaveName: String { statusItem.autosaveName }
 
@@ -148,7 +155,7 @@ final class StatusItemController: NSObject {
 
     // MARK: - Together block
 
-    /// Draws the modules to the left of the fan inside this one status item,
+    /// Draws the modules to the right of the fan inside this one status item,
     /// so ⌘-drag moves the whole block. The button then keeps no image or
     /// title of its own; the fan is drawn by `fanSegment`.
     func attachLeadingContent(_ content: FanItemLeadingContent) {
@@ -157,6 +164,7 @@ final class StatusItemController: NSObject {
         leadingContent = content
         button.image = nil
         button.attributedTitle = NSAttributedString()
+        lastButtonTitle = nil
         // No whole-block flash: each segment must keep reading as its own
         // control while they share the item.
         if let cell = button.cell as? NSButtonCell {
@@ -169,15 +177,16 @@ final class StatusItemController: NSObject {
         fanSegment.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(contentView)
         button.addSubview(fanSegment)
+        // 风扇在最前（最左），模块条跟在风扇右侧。
         NSLayoutConstraint.activate([
-            contentView.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-            contentView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-            fanSegment.leadingAnchor.constraint(
-                equalTo: contentView.trailingAnchor,
-                constant: ModuleSpacingLevel.fusedModuleGap
-            ),
+            fanSegment.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: Self.blockLeadingInset),
             fanSegment.topAnchor.constraint(equalTo: button.topAnchor),
             fanSegment.bottomAnchor.constraint(equalTo: button.bottomAnchor),
+            contentView.leadingAnchor.constraint(
+                equalTo: fanSegment.trailingAnchor,
+                constant: ModuleSpacingLevel.fusedModuleGap
+            ),
+            contentView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
         ])
         updateStatusItem(snapshot: model.monitor.snapshot)
     }
@@ -201,17 +210,18 @@ final class StatusItemController: NSObject {
     private func updateBlockLength() {
         guard let leadingContent else { return }
         let width = ceil(
-            leadingContent.view.fittingSize.width
-                + ModuleSpacingLevel.fusedModuleGap
+            Self.blockLeadingInset
                 + fanSegment.intrinsicContentSize.width
-                + Self.blockTrailingInset
+                + ModuleSpacingLevel.fusedModuleGap
+                + leadingContent.contentWidth
         )
         if abs(statusItem.length - width) > 0.5 {
             statusItem.length = width
         }
     }
 
-    private static let blockTrailingInset: CGFloat = 4
+    /// 风扇图标离状态项左缘的留白（模块条自带 2pt 右侧内边距收尾）。
+    private static let blockLeadingInset: CGFloat = 4
 
     // MARK: - Popover
 
@@ -275,11 +285,13 @@ final class StatusItemController: NSObject {
             if statusItem.button?.accessibilityTitle() != accessibilityTitle {
                 statusItem.button?.setAccessibilityTitle(accessibilityTitle)
             }
+            leadingContent.fanDidTick()
         } else if let button = statusItem.button {
             // The monitor ticks every second; skip the title reassignment when
             // nothing visible changed.
-            if !button.attributedTitle.isEqual(title) {
+            if lastButtonTitle?.isEqual(title) != true {
                 button.attributedTitle = title
+                lastButtonTitle = title
             }
             if button.image !== image {
                 button.contentTintColor = nil

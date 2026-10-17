@@ -214,14 +214,20 @@ private struct PerformanceModeCard: View {
     var body: some View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    MyFanIcon(mode.glyph, size: 16)
-                        .foregroundStyle(iconTint)
+                HStack(spacing: 9) {
+                    MyFanIcon(mode.glyph, size: 17)
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(tint.opacity(isSelected ? 0.22 : 0.12))
+                                .shadow(color: tint.opacity(isSelected ? 0.4 : 0), radius: 6)
+                        )
                     Text(mode.localizedName)
                         .font(.callout.weight(.semibold))
                     Spacer(minLength: 0)
                     MyFanIcon(isSelected ? .radioOn : .radioOff, size: 16)
-                        .foregroundStyle(isSelected ? Theme.accent : Color.secondary.opacity(0.5))
+                        .foregroundStyle(isSelected ? tint : Color.secondary.opacity(0.5))
                 }
 
                 Text(mode.localizedCaption)
@@ -235,12 +241,12 @@ private struct PerformanceModeCard: View {
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Theme.accent.opacity(0.14) : Color.primary.opacity(0.04))
+                    .fill(isSelected ? tint.opacity(0.1) : Color.primary.opacity(0.04))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
-                        isSelected ? Theme.accent.opacity(0.65) : Color.primary.opacity(0.08),
+                        isSelected ? tint.opacity(0.6) : Color.primary.opacity(0.08),
                         lineWidth: isSelected ? 1.5 : 1
                     )
             )
@@ -252,10 +258,11 @@ private struct PerformanceModeCard: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var iconTint: Color {
+    /// 每种模式的强调色：节能用绿色，完整用琥珀色；选中时卡片边框与单选点也跟着着色。
+    private var tint: Color {
         switch mode {
-        case .efficient: return .green
-        case .full: return .yellow
+        case .efficient: return Theme.HUD.green
+        case .full: return Theme.HUD.warm
         }
     }
 }

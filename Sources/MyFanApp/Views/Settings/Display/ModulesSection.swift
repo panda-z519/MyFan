@@ -30,8 +30,9 @@ struct ModulesSection: View {
                     spacing: settings.moduleSpacing == .together
                         ? ModuleSpacingLevel.fusedModuleGap : SimulatedModulesBarPreview.separateItemGap
                 ) {
-                    SimulatedModulesBarPreview(simulator: simulator, settings: settings)
+                    // 与菜单栏一致：风扇在前，模块依次排在右侧。
                     FanMenuBarItemLivePreview(settings: settings, monitor: monitor, isActive: isActive)
+                    SimulatedModulesBarPreview(simulator: simulator, settings: settings)
                 }
             }
 
@@ -60,6 +61,26 @@ struct ModulesSection: View {
                             .opacity(isOn ? 1 : 0.35)
                     }
                     .disabled(!isAvailable)
+                }
+            }
+
+            SettingsDivider()
+
+            SettingsGroupHeader(
+                title: "settings.display.modules.style".localized,
+                caption: "settings.display.modules.style.caption".localized
+            )
+
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(ModuleDisplayStyle.allCases) { style in
+                    OptionTile(
+                        title: style.localizedName,
+                        caption: "module.display_style.\(style.rawValue).caption".localized,
+                        isSelected: settings.moduleDisplayStyle == style,
+                        action: { settings.moduleDisplayStyle = style }
+                    ) {
+                        DisplayStyleSample(style: style)
+                    }
                 }
             }
 
@@ -122,13 +143,13 @@ private struct SpacingSample: View {
 
     var body: some View {
         HStack(spacing: gap) {
+            MyFanIcon(.fan, size: 12)
+                .foregroundStyle(Color.primary.opacity(0.75))
             ForEach(0..<3, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                     .fill(Color.primary.opacity(0.75))
                     .frame(width: 15, height: 9)
             }
-            MyFanIcon(.fan, size: 12)
-                .foregroundStyle(Color.primary.opacity(0.75))
         }
         .padding(level == .together ? 3 : 0)
         .background(
@@ -184,7 +205,7 @@ struct SimulatedModulesBarPreview: View {
                 .foregroundStyle(Theme.HUD.textSecondary)
                 .padding(.vertical, 2)
         } else {
-            HStack(spacing: settings.moduleSpacing == .together ? ModuleSpacingLevel.fusedModuleGap : Self.separateItemGap) {
+            HStack(spacing: moduleGap) {
                 ForEach(modules) { module in
                     segment(for: module)
                         .padding(.horizontal, settings.moduleSpacing.padding)
@@ -193,6 +214,12 @@ struct SimulatedModulesBarPreview: View {
             .frame(height: 22)
             .animation(Theme.Anim.smooth, value: settings.moduleSpacing)
         }
+    }
+
+    /// 与菜单栏一致：合并模式在精简样式下间距更窄。
+    private var moduleGap: CGFloat {
+        guard settings.moduleSpacing == .together else { return Self.separateItemGap }
+        return settings.usesCompactModules ? ModuleDisplayStyle.compactFusedGap : ModuleSpacingLevel.fusedModuleGap
     }
 
     @ViewBuilder
@@ -207,5 +234,35 @@ struct SimulatedModulesBarPreview: View {
         case .battery:
             LiveBatteryModulePreview(settings: settings)
         }
+    }
+}
+
+/// 显示样式选项卡里的示意：图表样式带走势图，精简样式两行小字。
+private struct DisplayStyleSample: View {
+    let style: ModuleDisplayStyle
+
+    /// 填满图表容量，示意图才是一整段走势。
+    private static let history: [Double] = (0..<SystemStatsMonitor.historyCapacity).map { index in
+        38 + 22 * sin(Double(index) / 6) + Double(index) / 3
+    }
+
+    var body: some View {
+        HStack(spacing: style == .chart ? 6 : 4) {
+            segment(title: "system.cpu".localized, percent: 64)
+            segment(title: "system.memory".localized, percent: 58)
+        }
+    }
+
+    private func segment(title: String, percent: Double) -> some View {
+        PercentModuleSegment(
+            title: title,
+            percent: percent,
+            history: Self.history,
+            color: Theme.menuBarAccent,
+            graphWidth: ModuleGraphWidth.compact.width,
+            tickSeconds: 1,
+            animated: false,
+            compact: style != .chart
+        )
     }
 }

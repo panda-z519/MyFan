@@ -307,6 +307,12 @@ That is the default safe range. If you really need it, turn on **Unlock extreme 
 On recent Apple Silicon, macOS may take back fan control under heavy load. MyFan shows a warning and reapplies your setting, but cannot guarantee it always wins.
 Right after you switch presets, fans need a few seconds to change speed. That is normal, and the "Fan RPM is not matching the requested target" warning stays hidden for the first 10 seconds or so.
 
+**After I pick System, why does it take a few seconds to hand the fans to macOS?**
+That is a deliberate two-step handoff: MyFan first drops the fans to their minimum speed and hands them to macOS only after 5 seconds without another choice. If you pick another preset within those seconds, the fans get there in about 2 seconds; once macOS has stopped the fans, spinning them up again takes 7–10 seconds because of the fan controller's wake-up delay.
+
+**After updating MyFan, I had to allow it in Login Items again.**
+The app is ad-hoc signed, and macOS identifies the background helper by its code signature. When a new version changes the helper, macOS may treat it as a new background item, so allow it once more in **System Settings → General → Login Items & Extensions**.
+
 **My Mac has no fans. Can I still use MyFan?**
 Yes. MyFan recognizes it as passively cooled, and temperature monitoring and the menu bar modules work as usual.
 

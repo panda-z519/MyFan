@@ -70,15 +70,19 @@ struct ModuleCard<Content: View>: View {
 }
 
 /// The "top apps" card shared by the CPU and RAM popovers: caption header,
-/// a measuring state until sampling lands, then rows plus show-more.
+/// a measuring state until sampling lands, then rows plus show-more. An app
+/// row with several processes expands in place into its per-process
+/// breakdown; one app is open at a time.
 struct TopAppsCard: View {
     let title: String
     let apps: [AppResourceUsage]
     var hasSampled = true
-    let valueText: (AppResourceUsage) -> String
-    let fraction: (AppResourceUsage) -> Double
+    let valueText: (any ResourceAmounts) -> String
+    let fraction: (any ResourceAmounts) -> Double
     let tint: Color
     @Binding var isExpanded: Bool
+
+    @State private var expandedAppID: String?
 
     var body: some View {
         ModuleCard {
@@ -87,12 +91,26 @@ struct TopAppsCard: View {
                 .foregroundStyle(Theme.HUD.textSecondary)
             if hasSampled, !apps.isEmpty {
                 ForEach(apps.prefix(rowLimit)) { usage in
-                    AppUsageRow(
-                        usage: usage,
-                        valueText: valueText(usage),
-                        fraction: fraction(usage),
-                        tint: tint
-                    )
+                    let showsBreakdown = expandedAppID == usage.id && !usage.processes.isEmpty
+                    VStack(alignment: .leading, spacing: 6) {
+                        AppUsageRow(
+                            usage: usage,
+                            valueText: valueText(usage),
+                            fraction: fraction(usage),
+                            tint: tint,
+                            isBreakdownShown: showsBreakdown,
+                            toggleBreakdown: usage.processes.isEmpty ? nil : { toggle(usage.id) }
+                        )
+                        if showsBreakdown {
+                            ProcessBreakdownList(
+                                processes: usage.processes,
+                                valueText: valueText,
+                                fraction: fraction,
+                                tint: tint
+                            )
+                            .transition(.opacity)
+                        }
+                    }
                 }
                 if apps.count > ProcessStatsMonitor.collapsedCount {
                     ShowMoreButton(isExpanded: $isExpanded)
@@ -109,8 +127,14 @@ struct TopAppsCard: View {
                 .padding(.vertical, 8)
             }
         }
-        .animation(Theme.Anim.content, value: apps.map(\.pid))
+        .animation(Theme.Anim.content, value: apps.map(\.id))
         .animation(Theme.Anim.content, value: isExpanded)
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(Theme.Anim.content) {
+            expandedAppID = expandedAppID == id ? nil : id
+        }
     }
 
     private var rowLimit: Int {
@@ -180,8 +204,31 @@ struct AppUsageRow: View {
     let valueText: String
     let fraction: Double
     let tint: Color
+    var isBreakdownShown = false
+    /// nil when the row is a single process with nothing to expand.
+    var toggleBreakdown: (() -> Void)?
 
     var body: some View {
+        if let toggleBreakdown {
+            Button(action: toggleBreakdown) {
+                content
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(usage.name), \(valueText)")
+            .accessibilityValue(
+                isBreakdownShown ? "module.apps.expanded".localized : "module.apps.collapsed".localized
+            )
+            .accessibilityHint("module.apps.breakdown_hint".localized)
+            .accessibilityAddTraits(.isButton)
+            .help("module.apps.breakdown_hint".localized)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 8) {
             if let icon = usage.icon {
                 Image(nsImage: icon)
@@ -205,10 +252,74 @@ struct AppUsageRow: View {
                         .font(.caption.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(Theme.HUD.textSecondary)
+                    if toggleBreakdown != nil {
+                        MyFanIcon(.chevronDown, size: 9)
+                            .foregroundStyle(isBreakdownShown ? tint : Theme.HUD.textTertiary)
+                            .rotationEffect(.degrees(isBreakdownShown ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
                 }
                 UsageBar(fraction: fraction, tint: tint)
             }
         }
+    }
+}
+
+/// An expanded app's processes: indented under the app icon, smaller type,
+/// a hairline guide on the left, and thin bars on the list's shared scale.
+private struct ProcessBreakdownList: View {
+    let processes: [ProcessUsage]
+    let valueText: (any ResourceAmounts) -> String
+    let fraction: (any ResourceAmounts) -> Double
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(processes) { process in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(process.name)
+                            .foregroundStyle(process.isOthers ? Theme.HUD.textTertiary : Theme.HUD.textPrimary.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if let pid = process.pid {
+                            Text(verbatim: "\(pid)")
+                                .foregroundStyle(Theme.HUD.textTertiary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Text(valueText(process))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.HUD.textSecondary)
+                    }
+                    .font(.caption2)
+                    Capsule(style: .continuous)
+                        .fill(Theme.HUD.track)
+                        .frame(height: 2)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { proxy in
+                                Capsule(style: .continuous)
+                                    .fill(tint.opacity(0.75))
+                                    .frame(width: max(2, proxy.size.width * min(1, max(0, fraction(process)))))
+                            }
+                        }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        // Per-sample updates (values, CPU reordering) apply in one step: the
+        // card's reorder spring would otherwise re-animate every breakdown
+        // row each tick. Opening and closing still animate via the
+        // transition at the call site.
+        .transaction { $0.animation = nil }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Theme.HUD.cardStroke)
+                .frame(width: 1)
+        }
+        // Lines up the breakdown with the app name, past the 18 pt icon.
+        .padding(.leading, 16)
     }
 }
 

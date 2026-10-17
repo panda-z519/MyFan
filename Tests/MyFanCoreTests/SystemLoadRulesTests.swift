@@ -75,3 +75,31 @@ import Testing
     #expect(SystemLoadRules.loadBand(forPercent: 5, normalUpperPercent: -10, hotLowerPercent: 150) == .elevated)
     #expect(SystemLoadRules.loadBand(forPercent: 100, normalUpperPercent: 120, hotLowerPercent: 150) == .high)
 }
+
+@Test func memoryUsedBytesFollowsActivityMonitor() {
+    // 本机实测的一组 vm_statistics64 页数（16 KB 页）：App 内存 + 联动 + 压缩，
+    // 不含文件缓存、inactive、speculative。
+    let used = SystemLoadRules.memoryUsedBytes(
+        internalPages: 729_843,
+        purgeablePages: 13_059,
+        wiredPages: 251_596,
+        compressorPages: 675_466,
+        pageSize: 16_384
+    )
+
+    #expect(used == (729_843 - 13_059 + 251_596 + 675_466) * 16_384)
+    let percent = SystemLoadRules.memoryUsedPercent(usedBytes: used, totalBytes: 32 * 1_073_741_824) ?? 0
+    #expect(abs(percent - 78.4) < 0.1)
+}
+
+@Test func memoryUsedBytesNeverUnderflowsWhenPurgeableExceedsInternal() {
+    let used = SystemLoadRules.memoryUsedBytes(
+        internalPages: 10,
+        purgeablePages: 50,
+        wiredPages: 3,
+        compressorPages: 2,
+        pageSize: 4_096
+    )
+
+    #expect(used == 5 * 4_096)
+}

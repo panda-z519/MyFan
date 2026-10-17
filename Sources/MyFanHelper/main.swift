@@ -8,7 +8,7 @@ import os
 private let toolPath = "/Library/PrivilegedHelperTools/\(HelperPaths.label)"
 private let plistPath = "/Library/LaunchDaemons/\(HelperPaths.launchDaemonPlistName)"
 private let helperLog = Logger(subsystem: "io.github.pandaz519.MyFan", category: "helper")
-private let helperVersion = "6.0"
+private let helperVersion = "7.0"
 
 /// Awake-time seconds; unlike wall clock it never advances during sleep, so
 /// watchdog staleness only counts time the machine was actually running.

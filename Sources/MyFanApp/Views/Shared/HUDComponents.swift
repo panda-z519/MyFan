@@ -126,12 +126,31 @@ struct FanCard: View {
                 .minimumScaleFactor(0.7)
 
             HUDProgressBar(fraction: fraction ?? 0, colors: [Theme.HUD.cool, tint == Theme.HUD.cool ? Theme.HUD.violet : tint])
+
+            // 风扇物理加速需要几秒：先把目标显示出来，用户能立刻看到操作已生效。
+            // 这一行始终占位、只切换透明度，避免卡片和整个弹出面板的高度跳动。
+            Text(targetText ?? " ")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Theme.HUD.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .opacity(targetText == nil ? 0 : 1)
+                .animation(Theme.Anim.easeOut, value: targetText == nil)
+                .accessibilityHidden(targetText == nil)
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .hudCard()
         .accessibilityElement(children: .combine)
+    }
+
+    /// 目标与实际相差明显时才显示，转速到位后自动隐藏。
+    private var targetText: String? {
+        guard let target = fan.targetRPM, let current = fan.currentRPM, abs(target - current) > 150 else { return nil }
+        let text = "popover.fan.target".localized(AppFormatters.rpm(target))
+        // 风扇从停转启动时固件会先等 2–3 秒再缓慢加速，提示用户这是正常的。
+        return current < 100 && target > 0 ? text + " · " + "popover.fan.starting".localized : text
     }
 
     private var rpmText: String {

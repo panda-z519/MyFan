@@ -22,6 +22,9 @@ final class FanMonitor: ObservableObject {
 
     private var refreshIntervalNanoseconds: UInt64 = FanMonitor.nanoseconds(forInterval: 1)
     private var pollTask: Task<Void, Never>?
+    /// 用户切换档位或模式后，短时间内加快读数刷新，让转速变化及时显示。
+    private var boostUntil: TimeInterval = 0
+    private static let boostIntervalNanoseconds = FanMonitor.nanoseconds(forInterval: 0.25)
     private var refreshTask: Task<FanSnapshot, Never>?
     private var refreshRunID: UUID?
     private var temperatureSmoother = TemperatureSmoother()
@@ -36,7 +39,11 @@ final class FanMonitor: ObservableObject {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let interval = self.refreshIntervalNanoseconds
+                let boosted = ProcessInfo.processInfo.systemUptime < self.boostUntil
+                let interval =
+                    boosted
+                    ? min(self.refreshIntervalNanoseconds, Self.boostIntervalNanoseconds)
+                    : self.refreshIntervalNanoseconds
                 try? await Task.sleep(nanoseconds: interval)
                 guard !Task.isCancelled else { return }
                 self.refresh()
@@ -56,6 +63,12 @@ final class FanMonitor: ObservableObject {
         let interval = Self.nanoseconds(forInterval: seconds)
         guard interval != refreshIntervalNanoseconds else { return }
         refreshIntervalNanoseconds = interval
+    }
+
+    /// 接下来几秒按 0.25 秒刷新一次，之后自动回到常规间隔。
+    func boostRefresh(seconds: TimeInterval = 6) {
+        boostUntil = ProcessInfo.processInfo.systemUptime + seconds
+        refresh()
     }
 
     func refresh() {

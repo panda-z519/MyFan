@@ -50,7 +50,9 @@ final class HelperCommandService: ObservableObject {
     private static let pingTimeout: TimeInterval = 2.5
     private static let commandTimeout: TimeInterval = 20
     private static let minimumProtocolVersion = HelperResponse.currentProtocolVersion
-    private static let daemonRelaunchDeadline: TimeInterval = 14
+    /// launchd 对刚退出的守护进程有重启节流，实测新助手约 20 秒才起来；
+    /// 等够这段时间再考虑“重新注册”，否则会触发系统要求用户重新批准。
+    private static let daemonRelaunchDeadline: TimeInterval = 35
     private static let registerRecoveryDeadline: TimeInterval = 10
     private static let unregisterSettleDeadline: TimeInterval = 3
     private static let autoRepairCooldown: TimeInterval = 120

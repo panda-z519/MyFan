@@ -261,6 +261,7 @@ final class AppSettingsStore: ObservableObject {
         networkDownColorHex = defaults.string(forKey: Key.networkDownColorHex) ?? "#0A84FF"
         loadOverheatSettings()
         loadBatterySettings()
+        loadModuleDisplaySettings()
     }
 
     var enabledModules: [SystemModuleKind] {
@@ -446,6 +447,29 @@ final class AppSettingsStore: ObservableObject {
         showsBatteryModule = defaults.bool(forKey: BatteryKey.showsModule)
         if let mode = BatteryColorMode(rawValue: defaults.string(forKey: BatteryKey.colorMode) ?? "") {
             batteryColorMode = mode
+        }
+    }
+
+    // MARK: - 菜单栏模块显示样式
+    // 独立区块：开多个模块时用精简样式缩短菜单栏。
+
+    private enum ModuleDisplayKey {
+        static let style = "menuBarModulesDisplayStyle"
+    }
+
+    /// 默认“自动”：开 3 个及以上模块时精简，新老用户开多个模块都不会太长。
+    @Published var moduleDisplayStyle = ModuleDisplayStyle.auto {
+        didSet { defaults.set(moduleDisplayStyle.rawValue, forKey: ModuleDisplayKey.style) }
+    }
+
+    /// 当前是否按精简样式绘制菜单栏模块（已结合开启的模块数）。
+    var usesCompactModules: Bool {
+        moduleDisplayStyle.usesCompactLayout(enabledModuleCount: enabledModules.count)
+    }
+
+    private func loadModuleDisplaySettings() {
+        if let style = ModuleDisplayStyle(rawValue: defaults.string(forKey: ModuleDisplayKey.style) ?? "") {
+            moduleDisplayStyle = style
         }
     }
 }
