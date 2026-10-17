@@ -70,19 +70,21 @@ final class ProcessGroupingTests: XCTestCase {
 
         let group = AppGrouping.aggregate(members).first
 
-        XCTAssertEqual(group?.members.map(\.pid), [1, 2, 3])
+        XCTAssertEqual(group?.members.map { $0.pid }, [1, 2, 3])
     }
 
     func testBreakdownListsTheBusiestEightAndMergesTheRest() {
         // 12 个进程：CPU 依次为 1...12，内存反过来
-        let members = (1...12).map {
-            AppGrouping.Member(
-                pid: pid_t(100 + $0), ownerAppPath: chrome, cpuPercent: Double($0),
-                memoryBytes: UInt64(13 - $0) * 1_000)
+        // 分步写并标明类型：较旧的编译器（Xcode 26）推断整条表达式会超时。
+        let members: [AppGrouping.Member] = (1...12).map { (index: Int) -> AppGrouping.Member in
+            let pid = pid_t(100 + index)
+            let memory = UInt64(13 - index) * 1_000
+            return AppGrouping.Member(
+                pid: pid, ownerAppPath: chrome, cpuPercent: Double(index), memoryBytes: memory)
         }
 
         let byCPU = AppGrouping.breakdown(of: members, by: .cpu)
-        XCTAssertEqual(byCPU.shown.map(\.pid), [112, 111, 110, 109, 108, 107, 106, 105])
+        XCTAssertEqual(byCPU.shown.map { $0.pid }, [112, 111, 110, 109, 108, 107, 106, 105])
         XCTAssertEqual(byCPU.others?.count, 4)
         XCTAssertEqual(byCPU.others?.cpuPercent, 1 + 2 + 3 + 4)
         XCTAssertEqual(byCPU.others?.memoryBytes, (12 + 11 + 10 + 9) * 1_000)
@@ -101,7 +103,7 @@ final class ProcessGroupingTests: XCTestCase {
 
         let result = AppGrouping.breakdown(of: members, by: .cpu)
 
-        XCTAssertEqual(result.shown.map(\.pid), [20, 10, 30])
+        XCTAssertEqual(result.shown.map { $0.pid }, [20, 10, 30])
         XCTAssertNil(result.others)
     }
 
