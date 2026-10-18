@@ -13,6 +13,7 @@
   <a href="https://github.com/panda-z519/MyFan/releases/latest"><img src="https://img.shields.io/github/v/release/panda-z519/MyFan?label=release" alt="最新版本"></a>
   <a href="https://github.com/panda-z519/MyFan/releases"><img src="https://img.shields.io/github/downloads/panda-z519/MyFan/total?label=downloads" alt="下载次数"></a>
   <a href="https://github.com/panda-z519/MyFan"><img src="https://img.shields.io/badge/platform-macOS%2013%2B%20%C2%B7%20Apple%20Silicon-blue" alt="平台：macOS 13+ · Apple Silicon"></a>
+  <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX_DO-community-1a1a1a" alt="LINUX DO"></a>
   <a href="https://github.com/panda-z519/MyFan/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="许可证：MIT"></a>
 </p>
 
@@ -405,6 +406,12 @@ git push origin v1.0.0
 ```
 
 工作流会完成检查、打包、为更新包签名，并在发布页上传 `MyFan-vX.Y.Z.dmg`、`MyFan-vX.Y.Z.zip` 和 `appcast.xml`。
+
+---
+
+## 社区
+
+感谢 [LINUX DO](https://linux.do) 社区，MyFan 在这里发布、交流并收集佬友们的反馈。
 
 ---
 

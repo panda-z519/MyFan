@@ -13,6 +13,7 @@
   <a href="https://github.com/panda-z519/MyFan/releases/latest"><img src="https://img.shields.io/github/v/release/panda-z519/MyFan?label=release" alt="Latest release"></a>
   <a href="https://github.com/panda-z519/MyFan/releases"><img src="https://img.shields.io/github/downloads/panda-z519/MyFan/total?label=downloads" alt="Downloads"></a>
   <a href="https://github.com/panda-z519/MyFan"><img src="https://img.shields.io/badge/platform-macOS%2013%2B%20%C2%B7%20Apple%20Silicon-blue" alt="Platform: macOS 13+ · Apple Silicon"></a>
+  <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX_DO-community-1a1a1a" alt="LINUX DO"></a>
   <a href="https://github.com/panda-z519/MyFan/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
 </p>
 
@@ -408,6 +409,12 @@ git push origin v1.0.0
 ```
 
 The workflow runs the checks, packages the app, signs the update, and uploads `MyFan-vX.Y.Z.dmg`, `MyFan-vX.Y.Z.zip`, and `appcast.xml` to the release page.
+
+---
+
+## Community
+
+Thanks to the [LINUX DO](https://linux.do) community, where MyFan is shared, discussed, and shaped by user feedback.
 
 ---
 
