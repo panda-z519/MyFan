@@ -89,7 +89,7 @@ xattr -dr com.apple.quarantine /Applications/MyFan.app
 **What's inside**:
 
 - **Temperature gauge**: a large ring shows the chip temperature and changes color (Normal / Medium / Hot), so you can tell at a glance how warm your Mac is.
-- **Fan cards**: one card per fan with its live speed. Macs with several fans show several cards.
+- **Fan cards**: one card per fan with its live speed. Macs with several fans show several cards. While a fan is still on its way, the card shows "→ Target xxxx RPM", and a fan starting from a standstill is marked **Starting**. For 6 seconds after you change a preset or mode, readings refresh every 0.25 seconds.
 - **Mini metrics**: when the CPU, RAM, network, or battery module is on, a row of small cards shows the current values (CPU, RAM, and network also draw a short history chart).
 - **Mode switch**: toggle between **Manual** and **Curve**.
 - **Controls**: the five presets and slider, or the editable fan curve, depending on the mode (see below).
@@ -116,7 +116,7 @@ Every icon in the interface is drawn specifically for MyFan. The menu bar fan is
 | Performance | Sustained heavy work such as compiling or exporting video | 70% into the allowed range | 71% |
 | Full speed | Cooling down as fast as possible | Top of the allowed range | 90% |
 
-- **System**: returns the fans to macOS at any time, as if MyFan were not controlling them.
+- **System**: hands the fans back to macOS in two steps. The preset highlights right away and the fans first drop to their minimum speed; after 5 seconds without another choice, macOS takes over completely (and may stop the fans when the Mac is cool). If you pick another preset within those 5 seconds, the fans get there in about 2 seconds. To hand control back immediately, use **Restore Automatic Now** in **Settings > Safety**.
 - **Fine-tuning**: apart from System, every preset can be adjusted further by **dragging the percentage slider**. The panel shows both the target percentage and the estimated speed.
 - **Full speed respects the safety lock**: the default ceiling is 90%, so Full speed means 90%. It only reaches 100% after you turn on **Unlock extreme ranges** in **Settings → Safety**.
 - **The allowed range depends on your Mac**: the floor is the higher of 20% and the fan's own minimum speed ratio. The "About" column shows typical values.
@@ -187,10 +187,13 @@ The default curve has five points: quiet when cool, ramping up from 65°C. Click
 
 | Module | What the detail view shows |
 | --- | --- |
-| CPU | Usage history, chip model, core count (performance + efficiency), time awake, processes using the most CPU |
-| RAM | Used / available, memory pressure (Normal / Elevated / High), processes using the most memory |
+| CPU | Usage history, chip model, core count (performance + efficiency), time awake, apps using the most CPU |
+| RAM | Used / available, memory pressure (Normal / Elevated / High), apps using the most memory |
 | Network | Live upload / download speed, interface, local IP, public IP, router, traffic totals for this session |
 | Battery | Charge, charging state, time remaining or time to full, health, capacity, cycle count, battery temperature, power adapter wattage |
+
+- **Per-app totals**: the CPU and memory lists group each app's main process with all of its child processes (Helper, Renderer, and so on). Memory uses the same measure as the Memory column in Activity Monitor and is always shown in GB.
+- **Child processes**: click an app to expand its child processes (up to 8; the rest are combined into "N other processes"), and click again to collapse.
 
 ### Battery module
 
@@ -206,10 +209,11 @@ The default curve has five points: quiet when cool, ramping up from 65°C. Click
 
 You can also tailor the modules to your taste:
 
-- **Spacing**: Together, Tight, Normal, or Wide. Together joins the modules and the fan icon into one block.
-- **Graph length**: Compact, Medium, or Long.
+- **Display style**: Auto, Chart, or Compact. Compact draws each module as two small lines without the chart and uses short network units (such as 12K or 1.2M); Auto, the default, switches to Compact when 3 or more modules are on. With all four modules on, the menu bar items shrink from about 316 pt to about 201 pt in total.
+- **Spacing**: Together, Tight, Normal, or Wide. Together joins the modules and the fan icon into one block, with the fan on the left and Network, CPU, RAM, and Battery to its right.
+- **Graph length**: Compact, Medium, or Long (applies to the Chart style only).
 - **Color style**: Multicolor, Mono, Gray, or **By load** (with your own thresholds and colors). The network module can use separate upload and download colors.
-- **Position**: hold ⌘ and drag an item in the menu bar to move it.
+- **Position**: with the other spacings, a newly enabled module appears right next to the fan; hold ⌘ and drag an item in the menu bar to move it, and positions you have dragged are kept.
 
 Every change shows up instantly in a simulated live preview.
 
@@ -317,7 +321,7 @@ The app is ad-hoc signed, and macOS identifies the background helper by its code
 Yes. MyFan recognizes it as passively cooled, and temperature monitoring and the menu bar modules work as usual.
 
 **The menu bar icon is hidden behind the notch or I can't find it.**
-Hold ⌘ and drag the icon to a new position. You can also set the spacing to **Together** in **Settings → Display** to take up less room.
+Hold ⌘ and drag the icon to a new position. You can also set the display style to **Compact** and the spacing to **Together** in **Settings → Display** to take up less room.
 
 **How do I uninstall MyFan?**
 Click **Restore Automatic Now** in **Settings → Safety** and quit MyFan. Then turn off MyFan's background item in **System Settings > General > Login Items & Extensions**, and finally move MyFan from Applications to the Trash.
