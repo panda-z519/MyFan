@@ -23,6 +23,19 @@ public enum MemoryPressureLevel: Equatable, Sendable {
     case high
 }
 
+/// Activity Monitor's memory categories, in bytes. `usedBytes` (app + wired
+/// + compressed) is exactly `SystemLoadRules.memoryUsedBytes`, so the rows
+/// in the detail view always add up to the headline figure.
+public struct MemoryBreakdown: Equatable, Sendable {
+    public let appBytes: UInt64
+    public let wiredBytes: UInt64
+    public let compressedBytes: UInt64
+    /// File-backed plus purgeable pages: reclaimable, not counted as used.
+    public let cachedFilesBytes: UInt64
+
+    public var usedBytes: UInt64 { appBytes + wiredBytes + compressedBytes }
+}
+
 /// Coarse effort band for the load-tinted menu bar charts. Maps onto the
 /// same normal → medium → hot colors the fan temperature bands use.
 public enum LoadBand: Equatable, Sendable {
@@ -64,6 +77,26 @@ public enum SystemLoadRules {
     ) -> UInt64 {
         let appPages = internalPages - min(internalPages, purgeablePages)
         return (appPages + wiredPages + compressorPages) * pageSize
+    }
+
+    /// Splits `vm_statistics64` page counts into Activity Monitor's rows:
+    /// App Memory, Wired, Compressed, and Cached Files (file-backed +
+    /// purgeable).
+    public static func memoryBreakdown(
+        internalPages: UInt64,
+        purgeablePages: UInt64,
+        externalPages: UInt64,
+        wiredPages: UInt64,
+        compressorPages: UInt64,
+        pageSize: UInt64
+    ) -> MemoryBreakdown {
+        let appPages = internalPages - min(internalPages, purgeablePages)
+        return MemoryBreakdown(
+            appBytes: appPages * pageSize,
+            wiredBytes: wiredPages * pageSize,
+            compressedBytes: compressorPages * pageSize,
+            cachedFilesBytes: (externalPages + purgeablePages) * pageSize
+        )
     }
 
     /// Used-memory percent clamped to 0...100.

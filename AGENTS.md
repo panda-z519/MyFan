@@ -57,7 +57,11 @@ control and live system stats (CPU, memory, network).
 - Root SMC writes from the GUI must use the privileged XPC helper. Never fake
   success.
 - The helper must expose only narrow fan-control actions. Never add generic
-  shell execution.
+  shell execution. The one non-fan exception is `processUsage`: read-only,
+  parameterless, returning only pid, CPU time, and memory footprint per
+  process so the CPU/RAM rankings can include system processes. Do not grow
+  it (no names, paths, arguments, signals, or per-pid inputs), and keep it
+  off the serial fan command queue.
 - Never store administrator passwords; use system authorization/helper
   installation instead.
 - `@Published` emits on willSet: inside a Combine sink the stored property

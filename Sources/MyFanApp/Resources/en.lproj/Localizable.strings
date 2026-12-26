@@ -17,6 +17,9 @@
 "popover.fan.target" = "→ Target %@";
 "popover.fan.starting" = "Starting";
 "popover.temperature.caption" = "Chip temperature · %@";
+"popover.temperature.cpu" = "CPU %@";
+"popover.temperature.gpu" = "GPU %@";
+"popover.temperature.breakdown_help" = "Live average CPU core and GPU temperatures. The gauge shows the hotter of the two, smoothed; the fan curve and overheat alerts use the same value";
 
 /* Banners */
 "banner.contested" = "Fan RPM is not matching the requested target";
@@ -220,12 +223,17 @@
 "module.apps.expanded" = "Expanded";
 "module.apps.collapsed" = "Collapsed";
 "module.memory.used" = "Used";
-"module.memory.free" = "Available";
+"module.memory.free" = "Available (incl. cache)";
 "module.memory.pressure" = "Pressure";
 "module.memory.pressure.normal" = "Normal";
 "module.memory.pressure.elevated" = "Elevated";
 "module.memory.pressure.high" = "High";
 "module.memory.of_total" = "%@ of %@";
+"module.memory.app" = "App Memory";
+"module.memory.wired" = "Wired Memory";
+"module.memory.compressed" = "Compressed";
+"module.memory.cached_files" = "Cached Files";
+"module.memory.swap_used" = "Swap Used";
 "module.network.interface" = "Interface";
 "module.network.local_ip" = "Local IP";
 "module.network.public_ip" = "Public IP";

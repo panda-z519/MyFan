@@ -146,6 +146,7 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
     private let encoder = JSONEncoder()
     private let listener = NSXPCListener(machServiceName: HelperPaths.machServiceName)
     private let commandQueue = DispatchQueue(label: "\(HelperPaths.label).commands")
+    private let processQueue = DispatchQueue(label: "\(HelperPaths.label).process-usage", qos: .utility)
     private let safety = HelperCommandSafety()
     // Guarded by commandQueue, like every SMC write.
     private var watchdog = HelperWatchdogState(nowUptime: uptimeNow())
@@ -239,6 +240,16 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
             return
         }
 
+        // The read-only process sweep runs on its own queue so a ranking
+        // refresh never delays a fan write.
+        if command.action == .processUsage {
+            processQueue.async { [weak self] in
+                guard let self else { return }
+                reply(self.encode(self.response(for: command)))
+            }
+            return
+        }
+
         commandQueue.async { [weak self] in
             guard let self else { return }
             reply(self.encode(self.response(for: command)))
@@ -272,6 +283,13 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
         case .ping:
             helperLog.debug("ping")
             return HelperResponse(id: command.id, ok: true, message: "helper ready", helperVersion: helperVersion)
+        case .processUsage:
+            // Read-only: ignores every command field; returns pid, CPU time,
+            // and memory footprint only (no names, paths, or arguments).
+            let processes = ProcessUsageReader.snapshot()
+            helperLog.debug("processUsage rows=\(processes.count, privacy: .public)")
+            return HelperResponse(
+                id: command.id, ok: true, message: "process usage", helperVersion: helperVersion, processes: processes)
         case .shutdown:
             helperLog.info("shutdown requested; exiting so launchd relaunches the current binary")
             // Exiting via the serial command queue lets in-flight commands

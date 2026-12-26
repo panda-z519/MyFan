@@ -56,10 +56,36 @@ struct MemoryModuleDetailView: View {
                     label: "module.memory.used".localized,
                     value: AppFormatters.memoryGigabytes(stats.snapshot.memoryUsedBytes)
                 )
+                if let breakdown = stats.snapshot.memoryBreakdown {
+                    // Activity Monitor's rows; the three "used" parts add up
+                    // to the figure above (each row rounds to 0.1 GB on its own).
+                    MemoryBreakdownRow(
+                        label: "module.memory.app".localized,
+                        bytes: breakdown.appBytes
+                    )
+                    MemoryBreakdownRow(
+                        label: "module.memory.wired".localized,
+                        bytes: breakdown.wiredBytes
+                    )
+                    MemoryBreakdownRow(
+                        label: "module.memory.compressed".localized,
+                        bytes: breakdown.compressedBytes
+                    )
+                    ModuleInfoRow(
+                        label: "module.memory.cached_files".localized,
+                        value: AppFormatters.memoryGigabytes(breakdown.cachedFilesBytes)
+                    )
+                }
                 ModuleInfoRow(
                     label: "module.memory.free".localized,
                     value: AppFormatters.memoryGigabytes(availableBytes)
                 )
+                if let swapUsed = stats.snapshot.swapUsedBytes {
+                    ModuleInfoRow(
+                        label: "module.memory.swap_used".localized,
+                        value: AppFormatters.memoryAmount(swapUsed)
+                    )
+                }
                 HStack(spacing: 8) {
                     Text("module.memory.pressure".localized)
                         .foregroundStyle(Theme.HUD.textSecondary)
@@ -126,6 +152,25 @@ extension MemoryPressureLevel {
         case .high:
             return .red
         }
+    }
+}
+
+private struct MemoryBreakdownRow: View {
+    let label: String
+    let bytes: UInt64
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .foregroundStyle(Theme.HUD.textSecondary)
+                .padding(.leading, 12)
+            Spacer(minLength: 12)
+            Text(AppFormatters.memoryGigabytes(bytes))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(Theme.HUD.textSecondary)
+        }
+        .font(.caption)
     }
 }
 

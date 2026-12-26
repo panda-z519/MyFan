@@ -27,6 +27,9 @@ final class MenuBarModulesCoordinator {
         self.model = model
         self.fanItem = fanItem
         display = MenuBarModulesDisplay(stats: model.systemStats, battery: .shared, settings: model.settings)
+        processMonitor.privilegedSource = { [weak model] in
+            await model?.helperService.processUsage()
+        }
 
         Publishers.CombineLatest(
             Publishers.CombineLatest4(

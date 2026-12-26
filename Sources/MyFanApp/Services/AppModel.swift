@@ -436,9 +436,11 @@ final class AppModel: ObservableObject {
             .map { [weak self] snapshot in
                 self?.effectiveCurveTargetPercent(for: snapshot.temperatureCelsius)
             }
-            .removeDuplicates { [weak self] lhs, rhs in
-                self?.curvePercentChangeIsNegligible(lhs, rhs) ?? (lhs == nil && rhs == nil)
-            }
+            // Only drop exact repeats here: removeDuplicates compares adjacent
+            // inputs, so a slow climb would never pass an asymmetric threshold.
+            // applyCurveTargetIfNeeded applies the hysteresis against the value
+            // actually written last.
+            .removeDuplicates()
             .sink { [weak self] percent in
                 guard let self,
                     self.settings.controlMode == .curve,
@@ -589,7 +591,7 @@ final class AppModel: ObservableObject {
         guard settings.controlMode == .curve, !curveSuspended, helperReady, !isWriting else { return }
         let boundedPercent = boundedManualPercent(percent)
         let targetOutOfSync = fanTargetOutOfSync
-        guard !curvePercentChangeIsNegligible(lastAppliedCurvePercent, boundedPercent) || targetOutOfSync else {
+        guard CurveApplyRules.shouldApply(lastApplied: lastAppliedCurvePercent, target: boundedPercent) || targetOutOfSync else {
             log.debug("curve apply skipped; percent unchanged and fan in sync")
             return
         }
@@ -755,17 +757,6 @@ final class AppModel: ObservableObject {
             } else {
                 await applyManualPercentAsync(percent: pendingPercent)
             }
-        }
-    }
-
-    private func curvePercentChangeIsNegligible(_ lhs: Double?, _ rhs: Double?) -> Bool {
-        switch (lhs, rhs) {
-        case (nil, nil):
-            return true
-        case (let lhs?, let rhs?):
-            return abs(lhs - rhs) < 0.25
-        default:
-            return false
         }
     }
 

@@ -30,12 +30,12 @@ final class OverheatAlertServiceTests: XCTestCase {
         settings.overheatThresholdCelsius = 140
         settings.overheatSustainSeconds = 1
         settings.overheatAlertsEnabled = false
-        XCTAssertEqual(settings.overheatThresholdCelsius, 90)
+        XCTAssertEqual(settings.overheatThresholdCelsius, 105)
         XCTAssertEqual(settings.overheatSustainSeconds, 5)
 
         let reloaded = AppSettingsStore(defaults: defaults)
         XCTAssertFalse(reloaded.overheatAlertsEnabled)
-        XCTAssertEqual(reloaded.overheatThresholdCelsius, 90)
+        XCTAssertEqual(reloaded.overheatThresholdCelsius, 105)
         XCTAssertEqual(reloaded.overheatSustainSeconds, 5)
     }
 

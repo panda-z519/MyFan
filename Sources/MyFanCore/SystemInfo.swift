@@ -10,6 +10,11 @@ public struct SystemInfo {
         sysctlString("machdep.cpu.brand_string") ?? "Apple Silicon"
     }
 
+    /// Parsed chip generation; nil on Intel or generations without a sensor catalog.
+    public static var appleSiliconChip: AppleSiliconChip? {
+        AppleSiliconChip(brandString: chipName)
+    }
+
     public static var osVersion: String {
         ProcessInfo.processInfo.operatingSystemVersionString
     }

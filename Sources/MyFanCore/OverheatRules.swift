@@ -2,7 +2,8 @@ import Foundation
 
 /// 过热提醒的参数：阈值、需要持续的时长、恢复滞回和两次通知的最小间隔。
 public struct OverheatPolicy: Sendable, Equatable {
-    public static let thresholdRange: ClosedRange<Double> = 50...90
+    /// 上限放宽到 105°C：提醒跟随 CPU 核心温度，M3/M4 Max 正常满载时可长时间高于 90°C。
+    public static let thresholdRange: ClosedRange<Double> = 50...105
     public static let sustainRange: ClosedRange<Double> = 5...300
     public static let defaultThresholdCelsius: Double = 85
     public static let defaultSustainSeconds: Double = 30

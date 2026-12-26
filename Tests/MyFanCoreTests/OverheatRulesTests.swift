@@ -28,7 +28,7 @@ private func feed(
 @Test func defaultPolicyMatchesProductDefaults() {
     let defaults = OverheatPolicy()
     #expect(defaults.thresholdCelsius == 85)
-    #expect(OverheatPolicy.thresholdRange == 50...90)
+    #expect(OverheatPolicy.thresholdRange == 50...105)
     #expect(defaults.sustainSeconds == 30)
     #expect(defaults.recoveryCelsius == 80)
     #expect(defaults.renotifyIntervalSeconds == 600)

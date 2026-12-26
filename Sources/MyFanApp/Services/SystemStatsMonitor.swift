@@ -7,6 +7,10 @@ struct SystemLoadSnapshot: Sendable {
     var memoryPercent: Double?
     var memoryUsedBytes: UInt64?
     var memoryTotalBytes: UInt64 = ProcessInfo.processInfo.physicalMemory
+    /// Activity Monitor rows (app / wired / compressed / cached files).
+    var memoryBreakdown: MemoryBreakdown?
+    /// Swap in use (`vm.swapusage`), if readable.
+    var swapUsedBytes: UInt64?
     /// Raw kern.memorystatus_vm_pressure_level reading (1/2/4), if available.
     var memoryPressureSysctlLevel: Int?
     var downloadBytesPerSecond: Double?
@@ -68,6 +72,8 @@ final class SystemStatsMonitor: ObservableObject {
         next.cpuPercent = sampled.cpuPercent ?? snapshot.cpuPercent
         next.memoryPercent = sampled.memoryPercent ?? snapshot.memoryPercent
         next.memoryUsedBytes = sampled.memoryUsedBytes ?? snapshot.memoryUsedBytes
+        next.memoryBreakdown = sampled.memoryBreakdown ?? snapshot.memoryBreakdown
+        next.swapUsedBytes = sampled.swapUsedBytes ?? snapshot.swapUsedBytes
         next.memoryPressureSysctlLevel = sampled.memoryPressureSysctlLevel ?? snapshot.memoryPressureSysctlLevel
         next.downloadBytesPerSecond = sampled.downloadBytesPerSecond ?? snapshot.downloadBytesPerSecond
         next.uploadBytesPerSecond = sampled.uploadBytesPerSecond ?? snapshot.uploadBytesPerSecond
@@ -139,13 +145,15 @@ private final class SystemLoadSampler: @unchecked Sendable {
             previousTicks = ticks
         }
 
-        if let usedBytes = Self.readMemoryUsedBytes() {
-            snapshot.memoryUsedBytes = usedBytes
+        if let breakdown = Self.readMemoryBreakdown() {
+            snapshot.memoryBreakdown = breakdown
+            snapshot.memoryUsedBytes = breakdown.usedBytes
             snapshot.memoryPercent = SystemLoadRules.memoryUsedPercent(
-                usedBytes: usedBytes,
+                usedBytes: breakdown.usedBytes,
                 totalBytes: snapshot.memoryTotalBytes
             )
         }
+        snapshot.swapUsedBytes = Self.readSwapUsedBytes()
         snapshot.memoryPressureSysctlLevel = Self.readMemoryPressureLevel()
 
         if let counters = Self.readNetworkCounters() {
@@ -196,7 +204,7 @@ private final class SystemLoadSampler: @unchecked Sendable {
         )
     }
 
-    private static func readMemoryUsedBytes() -> UInt64? {
+    private static func readMemoryBreakdown() -> MemoryBreakdown? {
         var size = mach_msg_type_number_t(
             MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size
         )
@@ -208,14 +216,22 @@ private final class SystemLoadSampler: @unchecked Sendable {
         }
         guard result == KERN_SUCCESS else { return nil }
 
-        // Mirrors Activity Monitor's "Memory Used" (see SystemLoadRules).
-        return SystemLoadRules.memoryUsedBytes(
+        // Mirrors Activity Monitor's "Memory Used" and its rows (see SystemLoadRules).
+        return SystemLoadRules.memoryBreakdown(
             internalPages: UInt64(stats.internal_page_count),
             purgeablePages: UInt64(stats.purgeable_count),
+            externalPages: UInt64(stats.external_page_count),
             wiredPages: UInt64(stats.wire_count),
             compressorPages: UInt64(stats.compressor_page_count),
             pageSize: UInt64(vm_kernel_page_size)
         )
+    }
+
+    private static func readSwapUsedBytes() -> UInt64? {
+        var usage = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 else { return nil }
+        return usage.xsu_used
     }
 
     private static func readMemoryPressureLevel() -> Int? {

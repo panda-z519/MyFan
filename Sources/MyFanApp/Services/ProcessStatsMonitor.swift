@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import MyFanCore
 
 /// The two figures every row of the top lists carries, so app rows and their
 /// per-process breakdown rows share one value / bar formatter.
@@ -190,6 +191,10 @@ final class ProcessStatsMonitor: ObservableObject {
     /// `processCache`.
     private var processNameCache: [pid_t: String] = [:]
     private let readQueue = DispatchQueue(label: "io.github.pandaz519.MyFan.processstats.read", qos: .utility)
+    /// Root-level readings from the privileged helper, so system processes
+    /// (WindowServer, kernel_task) rank too. Nil or a nil reply falls back to
+    /// what the app can read itself.
+    var privilegedSource: (@MainActor () async -> [HelperProcessUsage]?)?
 
     func start() {
         clientCount += 1
@@ -220,12 +225,16 @@ final class ProcessStatsMonitor: ObservableObject {
     }
 
     private func sampleNow() async {
+        // Asked only while a detail popover polls, once per sweep.
+        let privileged = ProcessUsageMerge.index(await privilegedSource?() ?? [])
+        guard !Task.isCancelled else { return }
         // The syscall sweep (hundreds of pids every tick, plus parent-chain
         // walks for unseen ones) runs off the main thread; only app names and
         // icons — main-thread API — resolve here, cached per app.
         let batch = await Self.readSamplesAsync(
             previousCPUTimes: previousCPUTimes,
             knownPIDs: Set(processCache.keys),
+            privileged: privileged,
             queue: readQueue
         )
         // stop() can land while the sweep is off-main; a stale publish would
@@ -373,12 +382,14 @@ final class ProcessStatsMonitor: ObservableObject {
     nonisolated private static func readSamplesAsync(
         previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
         knownPIDs: Set<pid_t>,
+        privileged: [Int32: HelperProcessUsage],
         queue: DispatchQueue
     ) async -> ProcessSampleBatch {
         await withCheckedContinuation { (continuation: CheckedContinuation<ProcessSampleBatch, Never>) in
             queue.async {
                 continuation.resume(
-                    returning: ProcessSampler.readSamples(previousCPUTimes: previousCPUTimes, knownPIDs: knownPIDs)
+                    returning: ProcessSampler.readSamples(
+                        previousCPUTimes: previousCPUTimes, knownPIDs: knownPIDs, privileged: privileged)
                 )
             }
         }
@@ -422,26 +433,24 @@ private enum ProcessSampler {
     /// Parent-chain walks stop here; real chains are a handful deep.
     private static let maxLineageDepth = 16
 
-    private static let machTimebaseFactor: Double = {
-        var info = mach_timebase_info_data_t()
-        mach_timebase_info(&info)
-        guard info.denom > 0 else { return 1 }
-        return Double(info.numer) / Double(info.denom)
-    }()
-
     static func readSamples(
         previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
-        knownPIDs: Set<pid_t>
+        knownPIDs: Set<pid_t>,
+        privileged: [Int32: HelperProcessUsage] = [:]
     ) -> ProcessSampleBatch {
         let now = Date()
         var samples: [RawProcessSample] = []
         // Shared by every unseen pid's walk this sweep: siblings share parents.
         var lineageMemo: [pid_t: (parent: pid_t, path: String?)] = [:]
 
-        for pid in allPIDs() where pid > 0 {
-            // Other users' and most system processes refuse the rusage read;
-            // skipping them matches what the user could inspect anyway.
-            guard let raw = readRawUsage(pid: pid) else { continue }
+        // kernel_task (pid 0) only counts when the helper could read it.
+        for pid in ProcessUsageMerge.pids(local: allPIDs(), privileged: privileged)
+        where pid > 0 || privileged[pid] != nil {
+            // Without the helper, other users' and most system processes
+            // refuse the rusage read and are skipped.
+            guard
+                let raw = ProcessUsageMerge.reading(for: pid, privileged: privileged, localRead: readRawUsage)
+            else { continue }
 
             var cpuPercent = 0.0
             if let previous = previousCPUTimes[pid], raw.cpuNanoseconds >= previous.nanoseconds {
@@ -523,16 +532,9 @@ private enum ProcessSampler {
         return String(cString: buffer)
     }
 
-    private static func readRawUsage(pid: pid_t) -> (cpuNanoseconds: UInt64, memoryBytes: UInt64)? {
-        var info = rusage_info_current()
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { reboundPointer in
-                proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, reboundPointer)
-            }
+    private static func readRawUsage(pid: pid_t) -> ProcessUsageMerge.Reading? {
+        ProcessUsageReader.usage(pid: pid).map {
+            ProcessUsageMerge.Reading(cpuNanoseconds: $0.cpuNanoseconds, memoryBytes: $0.memoryBytes)
         }
-        guard result == 0 else { return nil }
-        let machTime = info.ri_user_time &+ info.ri_system_time
-        let nanoseconds = UInt64(Double(machTime) * machTimebaseFactor)
-        return (nanoseconds, info.ri_phys_footprint)
     }
 }

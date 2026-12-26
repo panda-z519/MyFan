@@ -353,6 +353,21 @@ final class HelperCommandService: ObservableObject {
         _ = try? await sendUnchecked(.init(action: .disarmWatchdog), timeout: Self.pingTimeout)
     }
 
+    /// Root-level CPU time and memory per process (system processes included)
+    /// for the CPU/RAM rankings. Best effort: any failure returns nil and the
+    /// caller falls back to what the app can read itself. Deliberately leaves
+    /// the helper state alone — a ranking refresh must never flip fan control
+    /// into "unavailable" or trigger a repair.
+    func processUsage() async -> [HelperProcessUsage]? {
+        guard isReady else { return nil }
+        do {
+            return try await send(.init(action: .processUsage), timeout: Self.pingTimeout).processes
+        } catch {
+            log.debug("process usage unavailable: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     private func sendReadyCommand(_ command: HelperCommand) async throws -> HelperResponse {
         guard isReady else {
             throw MyFanError(statusSummary)

@@ -89,7 +89,7 @@ xattr -dr com.apple.quarantine /Applications/MyFan.app
 
 **What's inside**:
 
-- **Temperature gauge**: a large ring shows the chip temperature and changes color (Normal / Medium / Hot), so you can tell at a glance how warm your Mac is.
+- **Temperature gauge**: a large ring shows the chip temperature and changes color (Normal / Medium / Hot), so you can tell at a glance how warm your Mac is. The chip temperature is whichever is hotter of the average CPU core and average GPU temperatures; both are listed under the ring (for example "CPU 52°C · GPU 50°C"). The menu bar reading, the fan curve, and overheat alerts all use this value.
 - **Fan cards**: one card per fan with its live speed. Macs with several fans show several cards. While a fan is still on its way, the card shows "→ Target xxxx RPM", and a fan starting from a standstill is marked **Starting**. For 6 seconds after you change a preset or mode, readings refresh every 0.25 seconds.
 - **Mini metrics**: when the CPU, RAM, network, or battery module is on, a row of small cards shows the current values (CPU, RAM, and network also draw a short history chart).
 - **Mode switch**: toggle between **Manual** and **Curve**.
@@ -143,9 +143,9 @@ Every icon in the interface is drawn specifically for MyFan. The menu bar fan is
 - The curve marks **where the current temperature sits** and the resulting target speed, live.
 - The **Control** page also has **Add Point** and **Reset** buttons and shows the estimated speed for each point.
 
-The default curve has five points: quiet when cool, ramping up from 65°C. Click **Reset** to bring it back:
+The default curve has five points: quiet when cool, ramping up from 70°C. Click **Reset** to bring it back:
 
-| Chip temperature | 45°C | 55°C | 65°C | 75°C | 85°C |
+| Chip temperature | 50°C | 60°C | 70°C | 80°C | 90°C |
 | --- | --- | --- | --- | --- | --- |
 | Fan speed | 30% | 40% | 55% | 75% | 90% |
 
@@ -165,7 +165,7 @@ The default curve has five points: quiet when cool, ramping up from 65°C. Click
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| Temperature threshold | 85°C | 50–90°C |
+| Temperature threshold | 85°C | 50–105°C |
 | Sustained for | 30 seconds | 5 seconds – 5 minutes |
 
 - Once the chip temperature has stayed **above** the threshold for the chosen time, MyFan sends a system notification and shows a banner at the top of the panel, where **Switch to full speed** is one click away.
@@ -281,7 +281,7 @@ Fan control touches hardware, so MyFan is designed with generous safety margins:
 
 - **Read-only by default**: temperatures, fan speeds, and system load work without any authorization. Fan control starts only after you authorize it.
 - **One narrow authorization**: fan control needs a small system helper that is installed only when you click to authorize it.
-  It accepts a handful of fixed fan commands (set speed, restore automatic, and so on), cannot do anything else, and never sees or stores your password.
+  It accepts a handful of fixed fan commands (set speed, restore automatic, and so on) plus one read-only query that returns each process's CPU time and memory footprint (no names, paths, or arguments), so the CPU / RAM rankings can list system processes such as WindowServer. It cannot do anything else, and never sees or stores your password.
 - **Safe default range**: manual speeds are limited to between 20% (or the fan's own minimum, whichever is higher) and 90%.
   0% (fans stopped) or sustained 100% require turning on **Unlock extreme ranges** in **Settings → Safety**.
 - **Double checks**: the helper re-validates every requested speed against the safe range, reads back the actual speed after writing, and retries if the system reverts it.
@@ -348,9 +348,9 @@ The commands below are read-only or dry runs and never change the fans:
 
 | Command | What it does |
 | --- | --- |
-| `status` | Model, chip, macOS version, fan count, and representative temperature |
+| `status` | Model, chip, macOS version, fan count, and representative temperature (hotter of CPU / GPU) |
 | `fans` | Current, minimum, maximum, and target speed of every fan |
-| `temps [--all]` | Temperature sensor readings; add `--all` to list every sensor |
+| `temps [--all]` | CPU / GPU temperatures (average and max), the sensors used and where they came from; add `--all` to list every sensor |
 | `doctor` | Checks whether fan control is available |
 | `set` / `auto` / `curve` | Set a speed / restore automatic / run a curve, **dry run by default** |
 

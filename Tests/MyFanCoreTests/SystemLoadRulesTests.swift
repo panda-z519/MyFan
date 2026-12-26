@@ -92,6 +92,50 @@ import Testing
     #expect(abs(percent - 78.4) < 0.1)
 }
 
+@Test func memoryBreakdownSplitsActivityMonitorCategories() {
+    // 2026-12-26 本机实测（16 KB 页）：Anonymous 14.67 GB、purgeable 0.21 GB、
+    // wired 3.27 GB、compressor 2.80 GB、file-backed 10.29 GB。
+    let page: UInt64 = 16_384
+    let breakdown = SystemLoadRules.memoryBreakdown(
+        internalPages: 961_495,
+        purgeablePages: 13_763,
+        externalPages: 674_365,
+        wiredPages: 214_302,
+        compressorPages: 183_501,
+        pageSize: page
+    )
+
+    #expect(breakdown.appBytes == (961_495 - 13_763) * page)
+    #expect(breakdown.wiredBytes == 214_302 * page)
+    #expect(breakdown.compressedBytes == 183_501 * page)
+    // 缓存文件 = 文件映射页 + 可清除页，与活动监视器“缓存的文件”一致。
+    #expect(breakdown.cachedFilesBytes == (674_365 + 13_763) * page)
+    // 三项相加必须与“已使用内存”完全一致，界面上的分项才能对得上总数。
+    let used = SystemLoadRules.memoryUsedBytes(
+        internalPages: 961_495,
+        purgeablePages: 13_763,
+        wiredPages: 214_302,
+        compressorPages: 183_501,
+        pageSize: page
+    )
+    #expect(breakdown.usedBytes == used)
+}
+
+@Test func memoryBreakdownNeverUnderflows() {
+    let breakdown = SystemLoadRules.memoryBreakdown(
+        internalPages: 10,
+        purgeablePages: 50,
+        externalPages: 0,
+        wiredPages: 3,
+        compressorPages: 2,
+        pageSize: 4_096
+    )
+
+    #expect(breakdown.appBytes == 0)
+    #expect(breakdown.usedBytes == 5 * 4_096)
+    #expect(breakdown.cachedFilesBytes == 50 * 4_096)
+}
+
 @Test func memoryUsedBytesNeverUnderflowsWhenPurgeableExceedsInternal() {
     let used = SystemLoadRules.memoryUsedBytes(
         internalPages: 10,

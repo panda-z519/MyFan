@@ -17,6 +17,9 @@
 "popover.fan.target" = "→ 目标 %@";
 "popover.fan.starting" = "启动中";
 "popover.temperature.caption" = "芯片温度 · %@";
+"popover.temperature.cpu" = "CPU %@";
+"popover.temperature.gpu" = "GPU %@";
+"popover.temperature.breakdown_help" = "CPU 核心与 GPU 的实时平均温度；上方主数字是两者中较高者经平滑后的值，风扇曲线和过热提醒也用它";
 
 /* Banners */
 "banner.contested" = "风扇转速与设定目标不一致";
@@ -220,12 +223,17 @@
 "module.apps.expanded" = "已展开";
 "module.apps.collapsed" = "已收起";
 "module.memory.used" = "已用";
-"module.memory.free" = "可用";
+"module.memory.free" = "可用（含缓存）";
 "module.memory.pressure" = "内存压力";
 "module.memory.pressure.normal" = "正常";
 "module.memory.pressure.elevated" = "偏高";
 "module.memory.pressure.high" = "高";
 "module.memory.of_total" = "%@ / %@";
+"module.memory.app" = "App 内存";
+"module.memory.wired" = "联动内存";
+"module.memory.compressed" = "已压缩";
+"module.memory.cached_files" = "缓存文件";
+"module.memory.swap_used" = "已使用的交换";
 "module.network.interface" = "网络接口";
 "module.network.local_ip" = "本地 IP";
 "module.network.public_ip" = "公网 IP";

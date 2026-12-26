@@ -5,7 +5,11 @@ struct FanSnapshot: Sendable {
     var model = SystemInfo.hardwareModel
     var chip = SystemInfo.chipName
     var thermalState = SystemInfo.thermalState
+    /// Smoothed hotter-of-CPU/GPU temperature: menu bar, curve, and alerts.
     var temperatureCelsius: Double?
+    /// Raw per-poll CPU core and GPU averages, shown next to the gauge.
+    var cpuTemperatureCelsius: Double?
+    var gpuTemperatureCelsius: Double?
     var fans: [FanInfo] = []
     var error: String?
     var updatedAt: Date?
@@ -122,11 +126,14 @@ final class FanMonitor: ObservableObject {
             return try pool.withClient { smc, temperatureReader in
                 let fanController = FanController(smc: smc)
                 let fans = try fanController.allFans()
+                let thermal = try temperatureReader.summary()
                 return FanSnapshot(
                     model: SystemInfo.hardwareModel,
                     chip: SystemInfo.chipName,
                     thermalState: SystemInfo.thermalState,
-                    temperatureCelsius: try temperatureReader.representativeTemperature(),
+                    temperatureCelsius: thermal?.representative,
+                    cpuTemperatureCelsius: thermal?.cpuAverage,
+                    gpuTemperatureCelsius: thermal?.gpuAverage,
                     fans: fans,
                     error: nil,
                     updatedAt: Date()
@@ -150,7 +157,11 @@ extension FanSnapshot {
             || thermalState != other.thermalState
             || fanCount != other.fanCount
             || error != other.error
-            || valueChanged(temperatureCelsius, other.temperatureCelsius, tolerance: 0.2)
+            // Core sensors jitter by a degree or two every poll; the menu bar
+            // shows whole degrees, so sub-0.5° moves are not worth a redraw.
+            || valueChanged(temperatureCelsius, other.temperatureCelsius, tolerance: 0.5)
+            // The CPU/GPU breakdown is popover-only: it rides along with the
+            // publishes above instead of adding status item redraws of its own.
             || zip(fans, other.fans).contains { fanChanged($0, $1) }
     }
 

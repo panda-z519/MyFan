@@ -17,6 +17,9 @@
 "popover.fan.target" = "→ Objetivo %@";
 "popover.fan.starting" = "Arrancando";
 "popover.temperature.caption" = "Temperatura del chip · %@";
+"popover.temperature.cpu" = "CPU %@";
+"popover.temperature.gpu" = "GPU %@";
+"popover.temperature.breakdown_help" = "Temperatura media en tiempo real de los núcleos de la CPU y de la GPU. El indicador muestra la más alta, suavizada; la curva del ventilador y las alertas de sobrecalentamiento usan el mismo valor";
 
 /* Banners */
 "banner.contested" = "Las RPM del ventilador no coinciden con el objetivo solicitado";
@@ -220,12 +223,17 @@
 "module.apps.expanded" = "Desplegado";
 "module.apps.collapsed" = "Plegado";
 "module.memory.used" = "Usada";
-"module.memory.free" = "Disponible";
+"module.memory.free" = "Disponible (incl. caché)";
 "module.memory.pressure" = "Presión";
 "module.memory.pressure.normal" = "Normal";
 "module.memory.pressure.elevated" = "Media";
 "module.memory.pressure.high" = "Alta";
 "module.memory.of_total" = "%@ de %@";
+"module.memory.app" = "Memoria de la app";
+"module.memory.wired" = "Memoria conectada";
+"module.memory.compressed" = "Comprimida";
+"module.memory.cached_files" = "Archivos en caché";
+"module.memory.swap_used" = "Swap utilizado";
 "module.network.interface" = "Interfaz";
 "module.network.local_ip" = "IP local";
 "module.network.public_ip" = "IP pública";

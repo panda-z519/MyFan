@@ -137,7 +137,7 @@ struct CLI {
             stdoutLine("SMC: available")
             stdoutLine("Fan count: \(fans.count)")
             if let representative = try tempReader.representativeTemperature() {
-                stdoutLine("Representative SMC temperature: \(formatCelsius(representative))")
+                stdoutLine("Representative SMC temperature: \(formatCelsius(representative)) (hotter of CPU/GPU)")
             } else {
                 stdoutLine("Representative SMC temperature: unavailable")
             }
@@ -163,14 +163,45 @@ struct CLI {
         let smc = try SMCClient()
         let reader = TemperatureReader(smc: smc)
         let includeAll = parsed.has("all")
-        let readings = try reader.readings(includeAll: includeAll)
-        if let representative = try reader.representativeTemperature() {
-            stdoutLine("Representative: \(formatCelsius(representative))")
+        let chip = SystemInfo.appleSiliconChip
+        let keys = try reader.thermalKeys()
+        let sourceText: String
+        switch keys?.source {
+        case .catalog?:
+            sourceText = "\(chip?.displayName ?? "unknown") sensor table"
+        case .heuristic?:
+            if let chip {
+                sourceText = "prefix heuristic (\(chip.displayName) sensor table did not match)"
+            } else {
+                sourceText = "prefix heuristic (no sensor table for \(SystemInfo.chipName))"
+            }
+        case nil:
+            sourceText = "no CPU/GPU sensors found"
         }
+        stdoutLine("Sensor source: \(sourceText)")
+        if let summary = try reader.summary() {
+            if let representative = summary.representative {
+                stdoutLine("Representative: \(formatCelsius(representative)) (hotter of CPU/GPU average)")
+            }
+            printGroup("CPU", average: summary.cpuAverage, max: summary.cpuMax, count: summary.cpuSensorCount)
+            printGroup("GPU", average: summary.gpuAverage, max: summary.gpuMax, count: summary.gpuSensorCount)
+        }
+        let readings = try reader.readings(includeAll: includeAll)
+        let cpuKeys = Set(keys?.cpu ?? [])
+        let gpuKeys = Set(keys?.gpu ?? [])
         stdoutLine("Temperature sensors: \(readings.count)")
         for reading in readings {
-            stdoutLine("  \(reading.key) [\(reading.type)]: \(formatCelsius(reading.celsius))")
+            let role = cpuKeys.contains(reading.key) ? " CPU" : gpuKeys.contains(reading.key) ? " GPU" : ""
+            stdoutLine("  \(reading.key) [\(reading.type)]: \(formatCelsius(reading.celsius))\(role)")
         }
+    }
+
+    private func printGroup(_ name: String, average: Double?, max: Double?, count: Int) {
+        guard let average, let max else {
+            stdoutLine("\(name): unavailable")
+            return
+        }
+        stdoutLine("\(name): average \(formatCelsius(average)), max \(formatCelsius(max)) (\(count) sensors)")
     }
 
     private func setFan() throws {

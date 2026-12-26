@@ -338,12 +338,12 @@ final class AppSettingsStore: ObservableObject {
 
     private static var defaultCurvePoints: [CurvePoint] {
         [
-            // 低温安静，65°C 以上逐步加速，85°C 到默认安全上限。
-            CurvePoint(temperatureCelsius: 45, percent: 30),
-            CurvePoint(temperatureCelsius: 55, percent: 40),
-            CurvePoint(temperatureCelsius: 65, percent: 55),
-            CurvePoint(temperatureCelsius: 75, percent: 75),
-            CurvePoint(temperatureCelsius: 85, percent: 90),
+            // 适配核心温度口径：70°C 以上逐步加速，90°C 到默认安全上限。
+            CurvePoint(temperatureCelsius: 50, percent: 30),
+            CurvePoint(temperatureCelsius: 60, percent: 40),
+            CurvePoint(temperatureCelsius: 70, percent: 55),
+            CurvePoint(temperatureCelsius: 80, percent: 75),
+            CurvePoint(temperatureCelsius: 90, percent: 90),
         ]
     }
 

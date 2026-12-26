@@ -104,12 +104,22 @@ struct MenuBarPopoverView: View {
 
     private var hero: some View {
         HStack(alignment: .center, spacing: 12) {
-            TemperatureGauge(
-                celsius: monitor.snapshot.temperatureCelsius,
-                unit: settings.temperatureUnit,
-                band: temperatureBand,
-                diameter: monitor.snapshot.isFanless ? 150 : 140
-            )
+            VStack(spacing: 4) {
+                TemperatureGauge(
+                    celsius: monitor.snapshot.temperatureCelsius,
+                    unit: settings.temperatureUnit,
+                    band: temperatureBand,
+                    diameter: monitor.snapshot.isFanless ? 150 : 140
+                )
+                if let thermalBreakdown {
+                    Text(thermalBreakdown)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.HUD.textSecondary)
+                        .lineLimit(1)
+                        .help("popover.temperature.breakdown_help".localized)
+                }
+            }
             if !monitor.snapshot.isFanless, !monitor.snapshot.fans.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(monitor.snapshot.fans, id: \.index) { fan in
@@ -120,6 +130,20 @@ struct MenuBarPopoverView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: monitor.snapshot.isFanless ? .center : .leading)
+    }
+
+    /// “CPU 52° · GPU 50°”: the gauge shows the hotter of the two.
+    private var thermalBreakdown: String? {
+        let unit = settings.temperatureUnit
+        let parts = [
+            monitor.snapshot.cpuTemperatureCelsius.map {
+                "popover.temperature.cpu".localized(AppFormatters.temperature($0, unit: unit))
+            },
+            monitor.snapshot.gpuTemperatureCelsius.map {
+                "popover.temperature.gpu".localized(AppFormatters.temperature($0, unit: unit))
+            },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// 只显示已在菜单栏启用的系统模块：统计监视器只在有模块启用时运行。
