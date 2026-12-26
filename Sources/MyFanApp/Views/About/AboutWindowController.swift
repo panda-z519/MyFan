@@ -110,6 +110,14 @@ final class AboutWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         subscriptions.removeAll()
+        guard let closedWindow = notification.object as? NSWindow, closedWindow === window else { return }
+        // 异步释放窗口与 SwiftUI 树；若关窗后同一拍内又重开了窗口，跳过清理以免掏空可见窗口。
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window === closedWindow, !closedWindow.isVisible else { return }
+            closedWindow.delegate = nil
+            closedWindow.contentView = nil
+            self.window = nil
+        }
     }
 }
 

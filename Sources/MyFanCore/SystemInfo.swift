@@ -2,18 +2,13 @@ import Darwin
 import Foundation
 
 public struct SystemInfo {
-    public static var hardwareModel: String {
-        sysctlString("hw.model") ?? "unknown"
-    }
+    /// 开机后恒定的硬件与芯片信息只读一次，避免 1 Hz 轮询重复陷入 sysctl。
+    public static let hardwareModel: String = sysctlString("hw.model") ?? "unknown"
 
-    public static var chipName: String {
-        sysctlString("machdep.cpu.brand_string") ?? "Apple Silicon"
-    }
+    public static let chipName: String = sysctlString("machdep.cpu.brand_string") ?? "Apple Silicon"
 
     /// Parsed chip generation; nil on Intel or generations without a sensor catalog.
-    public static var appleSiliconChip: AppleSiliconChip? {
-        AppleSiliconChip(brandString: chipName)
-    }
+    public static let appleSiliconChip: AppleSiliconChip? = AppleSiliconChip(brandString: chipName)
 
     public static var osVersion: String {
         ProcessInfo.processInfo.operatingSystemVersionString
@@ -39,6 +34,7 @@ public struct SystemInfo {
     }
 
     /// Moment the machine booted, from kern.boottime.
+    /// 系统大幅校时时 XNU 会更新 kern.boottime，且仅打开 CPU 详情时读取，保留动态查询。
     public static var bootDate: Date? {
         var bootTime = timeval()
         var size = MemoryLayout<timeval>.size
@@ -48,19 +44,13 @@ public struct SystemInfo {
         return Date(timeIntervalSince1970: Double(bootTime.tv_sec) + Double(bootTime.tv_usec) / 1_000_000)
     }
 
-    public static var logicalCoreCount: Int {
-        sysctlInt("hw.logicalcpu") ?? ProcessInfo.processInfo.processorCount
-    }
+    public static let logicalCoreCount: Int = sysctlInt("hw.logicalcpu") ?? ProcessInfo.processInfo.processorCount
 
     /// Performance cores on Apple Silicon (perflevel0); nil when unavailable.
-    public static var performanceCoreCount: Int? {
-        sysctlInt("hw.perflevel0.logicalcpu")
-    }
+    public static let performanceCoreCount: Int? = sysctlInt("hw.perflevel0.logicalcpu")
 
     /// Efficiency cores on Apple Silicon (perflevel1); nil when unavailable.
-    public static var efficiencyCoreCount: Int? {
-        sysctlInt("hw.perflevel1.logicalcpu")
-    }
+    public static let efficiencyCoreCount: Int? = sysctlInt("hw.perflevel1.logicalcpu")
 
     private static func sysctlInt(_ name: String) -> Int? {
         var value: Int32 = 0

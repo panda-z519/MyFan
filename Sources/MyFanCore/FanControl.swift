@@ -21,12 +21,20 @@ public struct FanWriteResult: Sendable {
     public let actualRPM: Double?
     public let mode: Int?
     public let contested: Bool
+    public let targetReadback: Double?
 
-    public init(strategy: FanWriteStrategy, actualRPM: Double?, mode: Int?, contested: Bool) {
+    public init(
+        strategy: FanWriteStrategy,
+        actualRPM: Double?,
+        mode: Int?,
+        contested: Bool,
+        targetReadback: Double? = nil
+    ) {
         self.strategy = strategy
         self.actualRPM = actualRPM
         self.mode = mode
         self.contested = contested
+        self.targetReadback = targetReadback
     }
 }
 
@@ -113,23 +121,38 @@ public struct FanTargetRules: Sendable {
 }
 
 public final class FanController {
+    private struct StaticFanInfo {
+        let name: String?
+        let minRPM: Double?
+        let maxRPM: Double?
+    }
+
     private let smc: SMCClient
     private let targetRules = FanTargetRules()
+    // 风扇数量、名称、转速上下限与模式键名开机不变，随 SMCClient 存活复用，
+    // 避免 1 Hz 轮询与助手写入时反复陷入内核读取常量键。
+    private var cachedFanCount: Int?
+    private var cachedStaticInfo: [Int: StaticFanInfo] = [:]
+    private var cachedModeKeys: [Int: String] = [:]
 
     public init(smc: SMCClient) {
         self.smc = smc
     }
 
     public func fanCount() throws -> Int {
+        if let cachedFanCount { return cachedFanCount }
         let count: Double?
         do {
             count = try smc.readKey("FNum").number
         } catch SMCError.firmware(_, let result) where result == SMCResult.notFound.rawValue {
             // Fanless Macs simply have no FNum key.
+            cachedFanCount = 0
             return 0
         }
         guard let count, count.isFinite else { return 0 }
-        return Int(max(0, min(20, count)))
+        let bounded = Int(max(0, min(20, count)))
+        cachedFanCount = bounded
+        return bounded
     }
 
     public func allFans() throws -> [FanInfo] {
@@ -138,27 +161,62 @@ public final class FanController {
     }
 
     public func fanInfo(index: Int) throws -> FanInfo {
-        let mode = try? readMode(index: index)
+        let info = try staticFanInfo(index: index)
+        let mode = try ignoreNonConnectionError { try readMode(index: index) }
         return FanInfo(
             index: index,
-            name: try? fanName(index: index),
-            currentRPM: try? readNumber("F\(index)Ac"),
-            minRPM: try? readNumber("F\(index)Mn"),
-            maxRPM: try? readNumber("F\(index)Mx"),
-            targetRPM: try? readNumber("F\(index)Tg"),
+            name: info.name,
+            currentRPM: try ignoreNonConnectionError { try readNumber("F\(index)Ac") },
+            minRPM: info.minRPM,
+            maxRPM: info.maxRPM,
+            targetRPM: try ignoreNonConnectionError { try readNumber("F\(index)Tg") },
             mode: mode?.mode,
             modeKey: mode?.key
         )
     }
 
     public func readMode(index: Int) throws -> (key: String, mode: Int) {
+        if let cached = cachedModeKeys[index],
+            let value = try ignoreNonConnectionError({ try smc.readKey(cached) }),
+            let number = value.number
+        {
+            return (cached, Int(number))
+        }
         let candidates = ["F\(index)Md", "F\(index)md"]
         for key in candidates {
-            if let value = try? smc.readKey(key), let number = value.number {
+            if let value = try ignoreNonConnectionError({ try smc.readKey(key) }), let number = value.number {
+                cachedModeKeys[index] = key
                 return (key, Int(number))
             }
         }
         throw MyFanError("No readable fan mode key found for fan \(index). Tried \(candidates.joined(separator: ", ")).")
+    }
+
+    private func staticFanInfo(index: Int) throws -> StaticFanInfo {
+        if let cached = cachedStaticInfo[index] { return cached }
+        let info = StaticFanInfo(
+            name: try ignoreNonConnectionError { try fanName(index: index) },
+            minRPM: try ignoreNonConnectionError { try readNumber("F\(index)Mn") },
+            maxRPM: try ignoreNonConnectionError { try readNumber("F\(index)Mx") }
+        )
+        // 仅在读到有限且合理的上下限时缓存，避免休眠刚醒或瞬态返回 0/NaN 被永久锁死。
+        if let minRPM = info.minRPM, let maxRPM = info.maxRPM,
+            minRPM.isFinite, maxRPM.isFinite, minRPM >= 0, maxRPM > 0, maxRPM >= minRPM
+        {
+            cachedStaticInfo[index] = info
+        }
+        return info
+    }
+
+    /// 透传 IOKit 连接级错误以便上层连接池重建 SMCClient，仅忽略单键固件缺失等非连接错误。
+    private func ignoreNonConnectionError<T>(_ body: () throws -> T?) throws -> T? {
+        do {
+            return try body()
+        } catch let error as SMCError where error.isConnectionError {
+            throw error
+        } catch {
+            return nil
+        }
     }
 
     public func forceTestAvailable() -> Bool {
@@ -206,9 +264,31 @@ public final class FanController {
             throw error
         }
 
-        let targetReadback = try? readNumber("F\(index)Tg")
-        let contested = FanContestedRules.isContestedAtWrite(mode: mode, targetReadback: targetReadback, requestedRPM: rpm)
-        return FanWriteResult(strategy: strategy, actualRPM: actual, mode: mode, contested: contested)
+        var targetReadback = try? readNumber("F\(index)Tg")
+        var contested = FanContestedRules.isContestedAtWrite(mode: mode, targetReadback: targetReadback, requestedRPM: rpm)
+        // 部分 Apple Silicon 固件在大幅降速瞬间 F{i}Tg 回读有短促滞后；
+        // 模式已切到手动但目标回读暂时不符时，短暂等 60ms 复核一次再判定，减少瞬态误报。
+        if contested, mode == FanContestedRules.manualModeValue {
+            Thread.sleep(forTimeInterval: 0.06)
+            targetReadback = try ignoreNonConnectionError { try readNumber("F\(index)Tg") }
+            mode = (try ignoreNonConnectionError { try readMode(index: index) })?.mode ?? mode
+            contested = FanContestedRules.isContestedAtWrite(mode: mode, targetReadback: targetReadback, requestedRPM: rpm)
+            if contested, mode == FanContestedRules.manualModeValue {
+                try? writeTarget(index: index, rpm: rpm)
+                Thread.sleep(forTimeInterval: 0.06)
+                targetReadback = try ignoreNonConnectionError { try readNumber("F\(index)Tg") }
+                mode = (try ignoreNonConnectionError { try readMode(index: index) })?.mode ?? mode
+                actual = (try ignoreNonConnectionError { try readNumber("F\(index)Ac") }) ?? actual
+                contested = FanContestedRules.isContestedAtWrite(mode: mode, targetReadback: targetReadback, requestedRPM: rpm)
+            }
+        }
+        return FanWriteResult(
+            strategy: strategy,
+            actualRPM: actual,
+            mode: mode,
+            contested: contested,
+            targetReadback: targetReadback
+        )
     }
 
     // A failed target write must not leave the fan pinned in manual mode with

@@ -100,7 +100,7 @@ public final class TemperatureReader {
 
     public func summary() throws -> ThermalSummary? {
         guard let keys = try thermalKeys() else { return nil }
-        let readings = (keys.cpu + keys.gpu).compactMap { try? readTemperature(key: $0) }
+        let readings = try readTemperatures(keys: keys.cpu + keys.gpu)
         return TemperatureEstimator.summarize(readings: readings, keys: keys)
     }
 
@@ -118,7 +118,25 @@ public final class TemperatureReader {
         } else {
             keys = []
         }
-        return keys.compactMap { try? readTemperature(key: $0) }.sorted { $0.key < $1.key }
+        return try readTemperatures(keys: keys).sorted { $0.key < $1.key }
+    }
+
+    /// 透传 IOKit 连接级错误以便 SMCPool 重建连接，仅忽略单键固件缺失等错误。
+    private func readTemperatures(keys: [String]) throws -> [TemperatureReading] {
+        var result: [TemperatureReading] = []
+        result.reserveCapacity(keys.count)
+        for key in keys {
+            do {
+                if let reading = try readTemperature(key: key) {
+                    result.append(reading)
+                }
+            } catch let error as SMCError where error.isConnectionError {
+                throw error
+            } catch {
+                continue
+            }
+        }
+        return result
     }
 
     private func discoveredKeys() throws -> [String] {

@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import MyFanCore
@@ -27,20 +28,146 @@ struct SystemLoadSnapshot: Sendable {
 final class SystemStatsMonitor: ObservableObject {
     static let historyCapacity = 60
 
+    struct EnabledMetrics: OptionSet, Sendable {
+        let rawValue: UInt8
+
+        static let cpu = EnabledMetrics(rawValue: 1 << 0)
+        static let memory = EnabledMetrics(rawValue: 1 << 1)
+        static let network = EnabledMetrics(rawValue: 1 << 2)
+        /// 仅在内存详情面板打开时采样 swap 与内存压力，避免后台每秒多两次 sysctl。
+        static let memoryDetail = EnabledMetrics(rawValue: 1 << 3)
+        static let allModules: EnabledMetrics = [.cpu, .memory, .network]
+    }
+
     @Published private(set) var snapshot = SystemLoadSnapshot()
-    @Published private(set) var cpuHistory: [Double] = []
-    @Published private(set) var memoryHistory: [Double] = []
-    @Published private(set) var downloadHistory: [Double] = []
-    @Published private(set) var uploadHistory: [Double] = []
+    // 随 snapshot 在同一次 publish 中原子更新，避免单 tick 发出 5 次 objectWillChange。
+    private(set) var cpuHistory: [Double] = []
+    private(set) var memoryHistory: [Double] = []
+    private(set) var downloadHistory: [Double] = []
+    private(set) var uploadHistory: [Double] = []
 
     private var refreshIntervalNanoseconds: UInt64 = SystemStatsMonitor.nanoseconds(forInterval: 1)
+    private var enabledModules: EnabledMetrics = .allModules
+    private var memoryDetailClientCount = 0
+    private var isMonitoringRequested = false
+    private var isDisplayAsleep = false
     private var pollTask: Task<Void, Never>?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private let sampler = SystemLoadSampler()
     private let readQueue = DispatchQueue(label: "io.github.pandaz519.MyFan.systemstats.read", qos: .utility)
 
-    func start(refreshIntervalSeconds: Double = 1) {
-        stop()
+    init(observeDisplaySleep: Bool = true) {
+        guard observeDisplaySleep else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        let sleepObserver = center.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.setDisplayAsleep(true)
+            }
+        }
+        let wakeObserver = center.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.setDisplayAsleep(false)
+            }
+        }
+        workspaceObservers = [sleepObserver, wakeObserver]
+    }
+
+    deinit {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers {
+            center.removeObserver(observer)
+        }
+    }
+
+    var isPolling: Bool {
+        pollTask != nil
+    }
+
+    func start(refreshIntervalSeconds: Double = 1, metrics: EnabledMetrics = .allModules) {
+        enabledModules = metrics
         refreshIntervalNanoseconds = Self.nanoseconds(forInterval: refreshIntervalSeconds)
+        isMonitoringRequested = !metrics.isEmpty
+        reconcilePolling(restart: true)
+    }
+
+    func update(metrics: EnabledMetrics, refreshIntervalSeconds: Double) {
+        let previous = enabledModules
+        enabledModules = metrics
+        refreshIntervalNanoseconds = Self.nanoseconds(forInterval: refreshIntervalSeconds)
+        isMonitoringRequested = !metrics.isEmpty
+        let newlyEnabled = metrics.subtracting(previous)
+        if !newlyEnabled.isEmpty {
+            let sampler = self.sampler
+            readQueue.async {
+                sampler.resetDeltas(for: newlyEnabled)
+            }
+        }
+        reconcilePolling(restart: false)
+    }
+
+    func stop() {
+        isMonitoringRequested = false
+        stopPolling()
+    }
+
+    func setRefreshInterval(seconds: Double) {
+        refreshIntervalNanoseconds = Self.nanoseconds(forInterval: seconds)
+    }
+
+    /// 内存详情弹窗打开时开启 swap / 内存压力采样并立刻单独刷新一次 memoryDetail，
+    /// 不触碰 CPU / 网络的 delta 基线，也不向 4 条历史数组额外插点。
+    func setMemoryDetailOpen(_ open: Bool) {
+        if open {
+            memoryDetailClientCount += 1
+            if memoryDetailClientCount == 1, isMonitoringRequested, !isDisplayAsleep {
+                Task { [weak self] in
+                    await self?.sampleOnce(metrics: [.memoryDetail])
+                }
+            }
+        } else {
+            memoryDetailClientCount = max(0, memoryDetailClientCount - 1)
+        }
+    }
+
+    func setDisplayAsleep(_ asleep: Bool) {
+        guard isDisplayAsleep != asleep else { return }
+        isDisplayAsleep = asleep
+        if asleep {
+            stopPolling()
+            let sampler = self.sampler
+            readQueue.async {
+                sampler.resetDeltas(for: .allModules)
+            }
+        } else {
+            reconcilePolling(restart: false)
+        }
+    }
+
+    private var activeMetrics: EnabledMetrics {
+        var metrics = enabledModules
+        if memoryDetailClientCount > 0 {
+            metrics.insert(.memoryDetail)
+        }
+        return metrics
+    }
+
+    private func reconcilePolling(restart: Bool) {
+        guard isMonitoringRequested, !isDisplayAsleep else {
+            stopPolling()
+            return
+        }
+        if restart {
+            stopPolling()
+        }
+        guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -51,21 +178,20 @@ final class SystemStatsMonitor: ObservableObject {
         }
     }
 
-    func stop() {
+    private func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
     }
 
-    func setRefreshInterval(seconds: Double) {
-        refreshIntervalNanoseconds = Self.nanoseconds(forInterval: seconds)
+    private func sampleOnce(metrics overrideMetrics: EnabledMetrics? = nil) async {
+        let metrics = overrideMetrics ?? activeMetrics
+        guard !metrics.isEmpty else { return }
+        let sampled = await Self.readSampleAsync(sampler: sampler, metrics: metrics, queue: readQueue)
+        guard !Task.isCancelled else { return }
+        publish(sampled, metrics: metrics)
     }
 
-    private func sampleOnce() async {
-        let sampled = await Self.readSampleAsync(sampler: sampler, queue: readQueue)
-        publish(sampled)
-    }
-
-    private func publish(_ sampled: SystemLoadSnapshot) {
+    private func publish(_ sampled: SystemLoadSnapshot, metrics: EnabledMetrics) {
         var next = sampled
         // Keep the previous value when a tick could not produce one (first
         // read or counter reset) so the charts and labels never flicker.
@@ -77,20 +203,23 @@ final class SystemStatsMonitor: ObservableObject {
         next.memoryPressureSysctlLevel = sampled.memoryPressureSysctlLevel ?? snapshot.memoryPressureSysctlLevel
         next.downloadBytesPerSecond = sampled.downloadBytesPerSecond ?? snapshot.downloadBytesPerSecond
         next.uploadBytesPerSecond = sampled.uploadBytesPerSecond ?? snapshot.uploadBytesPerSecond
-        snapshot = next
 
-        if let cpu = next.cpuPercent {
+        if metrics.contains(.cpu), let cpu = next.cpuPercent {
             append(cpu, to: &cpuHistory)
         }
-        if let memory = next.memoryPercent {
+        if metrics.contains(.memory), let memory = next.memoryPercent {
             append(memory, to: &memoryHistory)
         }
-        if let download = next.downloadBytesPerSecond {
-            append(download, to: &downloadHistory)
+        if metrics.contains(.network) {
+            if let download = next.downloadBytesPerSecond {
+                append(download, to: &downloadHistory)
+            }
+            if let upload = next.uploadBytesPerSecond {
+                append(upload, to: &uploadHistory)
+            }
         }
-        if let upload = next.uploadBytesPerSecond {
-            append(upload, to: &uploadHistory)
-        }
+        // 最后发布 snapshot：单次 objectWillChange 即可让所有观察者拿到最新的数值和历史。
+        snapshot = next
     }
 
     private func append(_ value: Double, to history: inout [Double]) {
@@ -109,11 +238,12 @@ final class SystemStatsMonitor: ObservableObject {
 
     nonisolated private static func readSampleAsync(
         sampler: SystemLoadSampler,
+        metrics: EnabledMetrics,
         queue: DispatchQueue
     ) async -> SystemLoadSnapshot {
         await withCheckedContinuation { (continuation: CheckedContinuation<SystemLoadSnapshot, Never>) in
             queue.async {
-                continuation.resume(returning: sampler.sample())
+                continuation.resume(returning: sampler.sample(metrics: metrics))
             }
         }
     }
@@ -131,35 +261,49 @@ private final class SystemLoadSampler: @unchecked Sendable {
     private static let host = mach_host_self()
 
     private var previousTicks: CPULoadTicks?
-    private var previousNetwork: (received: UInt64, sent: UInt64, readAt: Date)?
+    /// 用系统单调运行时间（systemUptime）计算速率，避免 NTP 校时或睡眠唤醒导致尖峰。
+    private var previousNetwork: (received: UInt64, sent: UInt64, readAtUptime: TimeInterval)?
     private var sessionReceived: UInt64 = 0
     private var sessionSent: UInt64 = 0
 
-    func sample() -> SystemLoadSnapshot {
+    func resetDeltas(for metrics: SystemStatsMonitor.EnabledMetrics) {
+        if metrics.contains(.cpu) {
+            previousTicks = nil
+        }
+        if metrics.contains(.network) {
+            previousNetwork = nil
+        }
+    }
+
+    func sample(metrics: SystemStatsMonitor.EnabledMetrics) -> SystemLoadSnapshot {
         var snapshot = SystemLoadSnapshot()
 
-        if let ticks = Self.readCPUTicks() {
+        if metrics.contains(.cpu), let ticks = Self.readCPUTicks() {
             if let previousTicks {
                 snapshot.cpuPercent = SystemLoadRules.cpuUsagePercent(previous: previousTicks, current: ticks)
             }
             previousTicks = ticks
         }
 
-        if let breakdown = Self.readMemoryBreakdown() {
-            snapshot.memoryBreakdown = breakdown
-            snapshot.memoryUsedBytes = breakdown.usedBytes
-            snapshot.memoryPercent = SystemLoadRules.memoryUsedPercent(
-                usedBytes: breakdown.usedBytes,
-                totalBytes: snapshot.memoryTotalBytes
-            )
+        if metrics.contains(.memory) || metrics.contains(.memoryDetail) {
+            if let breakdown = Self.readMemoryBreakdown() {
+                snapshot.memoryBreakdown = breakdown
+                snapshot.memoryUsedBytes = breakdown.usedBytes
+                snapshot.memoryPercent = SystemLoadRules.memoryUsedPercent(
+                    usedBytes: breakdown.usedBytes,
+                    totalBytes: snapshot.memoryTotalBytes
+                )
+            }
         }
-        snapshot.swapUsedBytes = Self.readSwapUsedBytes()
-        snapshot.memoryPressureSysctlLevel = Self.readMemoryPressureLevel()
+        if metrics.contains(.memoryDetail) {
+            snapshot.swapUsedBytes = Self.readSwapUsedBytes()
+            snapshot.memoryPressureSysctlLevel = Self.readMemoryPressureLevel()
+        }
 
-        if let counters = Self.readNetworkCounters() {
-            let readAt = Date()
+        if metrics.contains(.network), let counters = Self.readNetworkCounters() {
+            let readAtUptime = ProcessInfo.processInfo.systemUptime
             if let previousNetwork {
-                let elapsed = readAt.timeIntervalSince(previousNetwork.readAt)
+                let elapsed = readAtUptime - previousNetwork.readAtUptime
                 snapshot.downloadBytesPerSecond = SystemLoadRules.byteRate(
                     previousBytes: previousNetwork.received,
                     currentBytes: counters.received,
@@ -177,7 +321,7 @@ private final class SystemLoadSampler: @unchecked Sendable {
                     sessionSent &+= counters.sent - previousNetwork.sent
                 }
             }
-            previousNetwork = (counters.received, counters.sent, readAt)
+            previousNetwork = (counters.received, counters.sent, readAtUptime)
         }
         snapshot.sessionReceivedBytes = sessionReceived
         snapshot.sessionSentBytes = sessionSent
@@ -264,10 +408,15 @@ private final class SystemLoadSampler: @unchecked Sendable {
             let name = String(cString: interface.ifa_name)
             guard !name.hasPrefix("awdl"), !name.hasPrefix("llw") else { continue }
 
+            // 直接从 sockaddr_dl 读取接口索引，避免在循环内调用 if_nametoindex
+            // （Darwin 上 if_nametoindex 内部会再次全量 getifaddrs）。
+            // 先校验 sa_len 再做非对齐读取，确保即使遇到非标准虚拟网卡也不会越界。
+            let interfaceIndex = Self.linkInterfaceIndex(from: address)
+
             // getifaddrs only carries 32-bit byte counters, which wrap every
             // 4 GiB and freeze the displayed rate; prefer the 64-bit sysctl
             // row and keep the 32-bit read as the fallback.
-            if let counters = read64BitCounters(interfaceIndex: if_nametoindex(name)) {
+            if let counters = read64BitCounters(interfaceIndex: interfaceIndex) {
                 received &+= counters.received
                 sent &+= counters.sent
             } else if let data = interface.ifa_data?.assumingMemoryBound(to: if_data.self) {
@@ -276,6 +425,15 @@ private final class SystemLoadSampler: @unchecked Sendable {
             }
         }
         return (received, sent)
+    }
+
+    private static func linkInterfaceIndex(from address: UnsafePointer<sockaddr>) -> UInt32 {
+        guard let indexOffset = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_index),
+            Int(address.pointee.sa_len) >= indexOffset + MemoryLayout<UInt16>.size
+        else {
+            return 0
+        }
+        return UInt32(UnsafeRawPointer(address).loadUnaligned(fromByteOffset: indexOffset, as: UInt16.self))
     }
 
     private static func read64BitCounters(interfaceIndex: UInt32) -> (received: UInt64, sent: UInt64)? {

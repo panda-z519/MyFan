@@ -60,7 +60,6 @@ final class HelperCommandService: ObservableObject {
     private static let everReadyDefaultsKey = "helperEverReady"
 
     private let rules = HelperHealthRules()
-    private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
     private let defaults = UserDefaults.standard
     private let log = Logger(subsystem: "io.github.pandaz519.MyFan", category: "helper-service")
@@ -400,7 +399,10 @@ final class HelperCommandService: ObservableObject {
     private func sendUnchecked(_ command: HelperCommand, timeout: TimeInterval) async throws -> HelperResponse {
         let commandData = try encoder.encode(command)
         let responseData = try await sendXPC(commandData, timeout: timeout)
-        let response = try decoder.decode(HelperResponse.self, from: responseData)
+        // 解码（尤其包含几百个进程的 processUsage）放后台，避免阻塞主线程界面响应。
+        let response = try await Task.detached(priority: .utility) {
+            try JSONDecoder().decode(HelperResponse.self, from: responseData)
+        }.value
 
         guard response.id == command.id else {
             throw HelperResponseError(message: "Helper returned a mismatched response.")

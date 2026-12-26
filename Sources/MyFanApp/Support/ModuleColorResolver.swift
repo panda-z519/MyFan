@@ -141,6 +141,7 @@ enum ModuleColorResolver {
 
     private static let adaptedIndigo = AppearancePalette.lightAdapted(.indigo)
     private static let menuBarIndigo = AppearancePalette.menuBarAdapted(.systemIndigo)
+    private static let adaptedTintLimit = 64
     private static var adaptedTints: [String: Color] = [:]
 
     /// Hierarchical `.secondary` loses its vibrancy blend inside a status item
@@ -160,6 +161,9 @@ enum ModuleColorResolver {
             adaptsToWindowBackground
             ? AppearancePalette.lightAdapted(Color(nsColor: base))
             : AppearancePalette.menuBarAdapted(base)
+        if adaptedTints.count >= adaptedTintLimit {
+            adaptedTints.removeAll(keepingCapacity: true)
+        }
         adaptedTints[key] = adapted
         return adapted
     }

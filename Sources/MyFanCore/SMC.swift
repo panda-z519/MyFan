@@ -52,6 +52,16 @@ public enum SMCError: LocalizedError {
     case ioKit(kern_return_t)
     case firmware(key: String, result: UInt8)
 
+    /// 底层 IOKit 连接/驱动级故障：需要丢弃当前 SMCClient 重建连接，调用链不得用 try? 吞掉。
+    public var isConnectionError: Bool {
+        switch self {
+        case .driverNotFound, .openFailed, .ioKit:
+            return true
+        case .badStructLayout, .badKey, .firmware:
+            return false
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .driverNotFound:

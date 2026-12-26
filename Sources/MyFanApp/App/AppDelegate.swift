@@ -138,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func centerSettingsWindow(_ window: NSWindow) {
-        let screen = screenForSettingsWindow(window)
+        guard let screen = screenForSettingsWindow(window) else { return }
         let visibleFrame = screen.visibleFrame
         let windowSize = window.frame.size
         let centeredOrigin = NSPoint(
@@ -153,11 +153,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ))
     }
 
-    private func screenForSettingsWindow(_ window: NSWindow) -> NSScreen {
+    private func screenForSettingsWindow(_ window: NSWindow) -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
         return NSScreen.screens.first { screen in
             screen.frame.contains(mouseLocation)
-        } ?? window.screen ?? NSScreen.main ?? NSScreen.screens[0]
+        } ?? window.screen ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     private func clamp(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
@@ -191,11 +191,14 @@ extension AppDelegate: NSWindowDelegate {
         guard let window = notification.object as? NSWindow,
             window === settingsWindowController?.window
         else { return }
-        // Drop the SwiftUI tree so a closed settings window stops observing
-        // the 1 Hz monitor publishers while the app runs around the clock;
-        // reopening always builds a fresh hosting controller.
+        // 同步摘除引用，保证用户在同一次 runloop 内立即重开设置时拿到全新窗口，
+        // 不会被下面延后一拍的清理动作误删内容或代理。
+        let closingController = settingsWindowController
+        settingsWindowController = nil
+        window.delegate = nil
         DispatchQueue.main.async {
             window.contentViewController = nil
+            _ = closingController
         }
     }
 }

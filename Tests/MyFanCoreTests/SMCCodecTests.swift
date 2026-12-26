@@ -83,3 +83,12 @@ import Testing
     #expect(SMCCodec.decodeNumber(bytes: [0], typeName: "flag") == 0)
     #expect(SMCCodec.decodeNumber(bytes: [], typeName: "flag") == nil)
 }
+
+@Test func smcErrorSeparatesConnectionErrorsFromFirmwareErrors() {
+    #expect(SMCError.driverNotFound.isConnectionError)
+    #expect(SMCError.openFailed(1).isConnectionError)
+    #expect(SMCError.ioKit(1).isConnectionError)
+    #expect(!SMCError.firmware(key: "F0Md", result: 0x84).isConnectionError)
+    #expect(!SMCError.badKey("BAD").isConnectionError)
+    #expect(!SMCError.badStructLayout(64).isConnectionError)
+}

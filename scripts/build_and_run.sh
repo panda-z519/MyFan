@@ -13,16 +13,27 @@ CLI_NAME="myfan"
 HELPER_NAME="MyFanHelper"
 BUNDLE_ID="io.github.pandaz519.MyFan"
 MIN_SYSTEM_VERSION="13.0"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION_FILE="$ROOT_DIR/VERSION"
+DEFAULT_APP_VERSION="1.1.0"
+DEFAULT_APP_BUILD="111"
+if [[ -f "$VERSION_FILE" ]]; then
+  while IFS='=' read -r key value || [[ -n "$key" ]]; do
+    case "$key" in
+      APP_VERSION) DEFAULT_APP_VERSION="$value" ;;
+      APP_BUILD) DEFAULT_APP_BUILD="$value" ;;
+    esac
+  done <"$VERSION_FILE"
+fi
 # Overridable for local update-flow testing (fake higher version builds).
-APP_VERSION="${APP_VERSION:-1.1.0}"
-APP_BUILD="${APP_BUILD:-23}"
+APP_VERSION="${APP_VERSION:-$DEFAULT_APP_VERSION}"
+APP_BUILD="${APP_BUILD:-$DEFAULT_APP_BUILD}"
 # Sparkle in-app updates: public feed + EdDSA public key. The private key
 # lives in the SPARKLE_ED_PRIVATE_KEY GitHub secret (release workflow) and in
 # the login Keychain under the "myfan" account; never in the repo.
 SPARKLE_FEED_URL="https://github.com/panda-z519/MyFan/releases/latest/download/appcast.xml"
 SPARKLE_PUBLIC_ED_KEY="mb6rz1elgUhPZVPGvnEhVfvgWQd2Ek9j1zE5B0F1GPE="
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
@@ -173,7 +184,7 @@ open_app() {
 }
 
 build_dmg() {
-  local dmg_path="$DIST_DIR/$APP_NAME-$APP_VERSION.dmg"
+  local dmg_path="$DIST_DIR/$APP_NAME-v$APP_VERSION.dmg"
   local staging="$DIST_DIR/dmg-staging"
   rm -rf "$staging" "$dmg_path"
   mkdir -p "$staging"

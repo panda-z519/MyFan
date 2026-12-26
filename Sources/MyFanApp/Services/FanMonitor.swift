@@ -123,8 +123,7 @@ final class FanMonitor: ObservableObject {
 
     nonisolated private static func readSnapshot(using pool: SMCPool) -> FanSnapshot {
         do {
-            return try pool.withClient { smc, temperatureReader in
-                let fanController = FanController(smc: smc)
+            return try pool.withFanAndTemp { _, temperatureReader, fanController in
                 let fans = try fanController.allFans()
                 let thermal = try temperatureReader.summary()
                 return FanSnapshot(
@@ -197,25 +196,27 @@ extension FanSnapshot {
 
 final class SMCPool: @unchecked Sendable {
     private var client: SMCClient?
-    // Lives with the client so the temperature key discovery, thousands of
-    // kernel calls on Macs without the preferred keys, runs once per client
+    // Lives with the client so the temperature key discovery and static fan
+    // metadata (count, names, min/max RPM, mode keys) run once per client
     // instead of on every poll.
     private var temperatureReader: TemperatureReader?
+    private var fanController: FanController?
     private let lock = NSLock()
 
     func withClient<T>(_ body: (SMCClient, TemperatureReader) throws -> T) throws -> T {
+        try withFanAndTemp { smc, reader, _ in
+            try body(smc, reader)
+        }
+    }
+
+    func withFanAndTemp<T>(_ body: (SMCClient, TemperatureReader, FanController) throws -> T) throws -> T {
         let reused = try clientOrReuse()
         do {
-            return try body(reused.client, reused.temperatureReader)
-        } catch let error as SMCError {
-            switch error {
-            case .ioKit, .openFailed, .driverNotFound:
-                invalidate()
-                let fresh = try clientOrReuse()
-                return try body(fresh.client, fresh.temperatureReader)
-            default:
-                throw error
-            }
+            return try body(reused.client, reused.temperatureReader, reused.fanController)
+        } catch let error as SMCError where error.isConnectionError {
+            invalidate()
+            let fresh = try clientOrReuse()
+            return try body(fresh.client, fresh.temperatureReader, fresh.fanController)
         }
     }
 
@@ -223,22 +224,27 @@ final class SMCPool: @unchecked Sendable {
         lock.lock()
         client = nil
         temperatureReader = nil
+        fanController = nil
         lock.unlock()
     }
 
-    private func clientOrReuse() throws -> (client: SMCClient, temperatureReader: TemperatureReader) {
+    private func clientOrReuse() throws -> (
+        client: SMCClient, temperatureReader: TemperatureReader, fanController: FanController
+    ) {
         lock.lock()
-        if let client, let temperatureReader {
+        if let client, let temperatureReader, let fanController {
             lock.unlock()
-            return (client, temperatureReader)
+            return (client, temperatureReader, fanController)
         }
         lock.unlock()
         let new = try SMCClient()
         let reader = TemperatureReader(smc: new)
+        let controller = FanController(smc: new)
         lock.lock()
         client = new
         temperatureReader = reader
+        fanController = controller
         lock.unlock()
-        return (new, reader)
+        return (new, reader, controller)
     }
 }

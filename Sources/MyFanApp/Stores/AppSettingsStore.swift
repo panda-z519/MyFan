@@ -59,8 +59,13 @@ final class AppSettingsStore: ObservableObject {
     }
 
     @Published var curvePoints: [CurvePoint] {
-        didSet { saveCurvePoints() }
+        didSet {
+            curve = Self.buildCurve(from: curvePoints)
+            saveCurvePoints()
+        }
     }
+    /// 缓存解析好的曲线，避免曲线模式每秒多次重建与排序。
+    private(set) var curve: FanCurve?
 
     @Published var restoreAutomaticOnQuit: Bool {
         didSet { defaults.set(restoreAutomaticOnQuit, forKey: Key.restoreAutomaticOnQuit) }
@@ -209,7 +214,9 @@ final class AppSettingsStore: ObservableObject {
         let storedPercent = defaults.object(forKey: Key.manualPercent) as? Double
         manualPercent = storedPercent ?? 45
 
-        curvePoints = Self.loadCurvePoints(defaults: defaults)
+        let loadedCurvePoints = Self.loadCurvePoints(defaults: defaults)
+        curvePoints = loadedCurvePoints
+        curve = Self.buildCurve(from: loadedCurvePoints)
 
         if defaults.object(forKey: Key.restoreAutomaticOnQuit) == nil {
             restoreAutomaticOnQuit = true
@@ -273,8 +280,8 @@ final class AppSettingsStore: ObservableObject {
         return modules
     }
 
-    var curve: FanCurve? {
-        try? FanCurve(points: curvePoints.map { ($0.temperatureCelsius, $0.percent) })
+    private static func buildCurve(from points: [CurvePoint]) -> FanCurve? {
+        try? FanCurve(points: points.map { ($0.temperatureCelsius, $0.percent) })
     }
 
     var visualRules: TemperatureVisualRules {

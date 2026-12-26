@@ -146,9 +146,25 @@ struct MenuBarPopoverView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// 只显示已在菜单栏启用的系统模块：统计监视器只在有模块启用时运行。
+    /// 只显示已在菜单栏启用的系统模块：电池模块独立运行，也应计入显示判断。
+    static func shouldShowMetricStrip(
+        showsCPU: Bool,
+        showsMemory: Bool,
+        showsNetwork: Bool,
+        showsBattery: Bool,
+        hasBattery: Bool
+    ) -> Bool {
+        showsCPU || showsMemory || showsNetwork || (showsBattery && hasBattery)
+    }
+
     private var showsMetricStrip: Bool {
-        settings.showsCPUModule || settings.showsMemoryModule || settings.showsNetworkModule
+        Self.shouldShowMetricStrip(
+            showsCPU: settings.showsCPUModule,
+            showsMemory: settings.showsMemoryModule,
+            showsNetwork: settings.showsNetworkModule,
+            showsBattery: settings.showsBatteryModule,
+            hasBattery: BatteryMonitor.hasBattery
+        )
     }
 
     /// 迷你图和菜单栏模块一样受“性能模式”与“减少动态效果”约束。

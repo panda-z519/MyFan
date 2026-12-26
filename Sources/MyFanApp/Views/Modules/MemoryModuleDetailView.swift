@@ -109,8 +109,14 @@ struct MemoryModuleDetailView: View {
         .foregroundStyle(Theme.HUD.textPrimary)
         .background(HUDPanelBackground(glow: tint))
         .environment(\.colorScheme, .dark)
-        .onAppear { processes.start() }
-        .onDisappear { processes.stop() }
+        .onAppear {
+            stats.setMemoryDetailOpen(true)
+            processes.start()
+        }
+        .onDisappear {
+            stats.setMemoryDetailOpen(false)
+            processes.stop()
+        }
     }
 
     private var availableBytes: UInt64? {

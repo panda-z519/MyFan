@@ -142,8 +142,6 @@ private struct ConsoleUser {
 }
 
 private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProtocol {
-    private let decoder = JSONDecoder()
-    private let encoder = JSONEncoder()
     private let listener = NSXPCListener(machServiceName: HelperPaths.machServiceName)
     private let commandQueue = DispatchQueue(label: "\(HelperPaths.label).commands")
     private let processQueue = DispatchQueue(label: "\(HelperPaths.label).process-usage", qos: .utility)
@@ -151,9 +149,11 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
     // Guarded by commandQueue, like every SMC write.
     private var watchdog = HelperWatchdogState(nowUptime: uptimeNow())
     private var watchdogTimer: DispatchSourceTimer?
+    /// 仅在串行 commandQueue 上复用长连接 SMCClient 与风扇静态缓存，避免每次写入都重复建连。
+    private var smcClient: SMCClient?
+    private var fanController: FanController?
 
     func run() throws -> Never {
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         listener.delegate = self
         listener.resume()
         startWatchdogTimer()
@@ -220,7 +220,8 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
 
         let command: HelperCommand
         do {
-            command = try decoder.decode(HelperCommand.self, from: commandData)
+            // 每次使用独立编码/解码器，避免跨 XPC/processQueue/commandQueue 并发共享。
+            command = try JSONDecoder().decode(HelperCommand.self, from: commandData)
         } catch {
             helperLog.error("command failed: \(error.localizedDescription, privacy: .public)")
             reply(encode(HelperResponse(id: "unknown", ok: false, message: error.localizedDescription)))
@@ -271,11 +272,34 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
 
     private func encode(_ response: HelperResponse) -> Data {
         do {
-            return try encoder.encode(response)
+            // 使用默认紧凑 JSON，避免 processUsage 几百行进程快照被缩进和键排序撑大近一倍。
+            return try JSONEncoder().encode(response)
         } catch {
             let fallback = #"{"id":"unknown","ok":false,"message":"Failed to encode helper response."}"#
             return Data(fallback.utf8)
         }
+    }
+
+    /// 仅在 commandQueue 内调用；遇底层 IOKit 断连时自动丢弃旧连接重建一次。
+    private func withFanController<T>(_ body: (FanController) throws -> T) throws -> T {
+        let controller = try fanControllerOrCreate()
+        do {
+            return try body(controller)
+        } catch let error as SMCError where error.isConnectionError {
+            smcClient = nil
+            fanController = nil
+            let fresh = try fanControllerOrCreate()
+            return try body(fresh)
+        }
+    }
+
+    private func fanControllerOrCreate() throws -> FanController {
+        if let fanController { return fanController }
+        let client = try SMCClient()
+        let controller = FanController(smc: client)
+        smcClient = client
+        fanController = controller
+        return controller
     }
 
     private func execute(_ command: HelperCommand) throws -> HelperResponse {
@@ -307,55 +331,55 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
                 allowDangerous: command.allowDangerous,
                 allowZero: command.allowZero
             )
-            let smc = try SMCClient()
-            let controller = FanController(smc: smc)
-            let fans: [FanInfo]
-            if let indexes = command.fanIndexes {
-                fans = try indexes.map { try controller.fanInfo(index: $0) }
-            } else {
-                fans = try controller.allFans()
-            }
-            guard !fans.isEmpty else {
-                throw MyFanError("This Mac reports no controllable fans.")
-            }
-            // Arm before the first write: a partial failure can still leave a
-            // fan pinned manual, and a stray arm over automatic fans is a
-            // harmless no-op restore.
-            watchdog.armForManualControl(nowUptime: uptimeNow())
-            helperLog.info(
-                "setPercent requested fans=\(fans.map(\.index), privacy: .public) percent=\(percent, privacy: .public)"
-            )
-            var results: [HelperFanResult] = []
-            for fan in fans {
-                let rpm = try controller.targetRPM(forPercent: percent, fan: fan)
-                try safety.validate(rpm: rpm, fan: fan, percent: percent, allowDangerous: command.allowDangerous)
-                let result = try controller.setTargetRPMVerified(index: fan.index, rpm: rpm)
+            return try withFanController { controller in
+                let fans: [FanInfo]
+                if let indexes = command.fanIndexes {
+                    fans = try indexes.map { try controller.fanInfo(index: $0) }
+                } else {
+                    fans = try controller.allFans()
+                }
+                guard !fans.isEmpty else {
+                    throw MyFanError("This Mac reports no controllable fans.")
+                }
+                // Arm before the first write: a partial failure can still leave a
+                // fan pinned manual, and a stray arm over automatic fans is a
+                // harmless no-op restore.
+                watchdog.armForManualControl(nowUptime: uptimeNow())
                 helperLog.info(
-                    "setPercent applied fan=\(fan.index, privacy: .public) targetRPM=\(rpm, privacy: .public) actualRPM=\(result.actualRPM ?? -1, privacy: .public) mode=\(result.mode ?? -1, privacy: .public) contested=\(result.contested, privacy: .public) strategy=\(result.strategy.rawValue, privacy: .public)"
+                    "setPercent requested fans=\(fans.map(\.index), privacy: .public) percent=\(percent, privacy: .public)"
                 )
-                results.append(
-                    HelperFanResult(
-                        index: fan.index,
-                        targetRPM: rpm,
-                        actualRPM: result.actualRPM,
-                        mode: result.mode,
-                        contested: result.contested
+                var results: [HelperFanResult] = []
+                for fan in fans {
+                    let rpm = try controller.targetRPM(forPercent: percent, fan: fan)
+                    try safety.validate(rpm: rpm, fan: fan, percent: percent, allowDangerous: command.allowDangerous)
+                    let result = try controller.setTargetRPMVerified(index: fan.index, rpm: rpm)
+                    helperLog.info(
+                        "setPercent applied fan=\(fan.index, privacy: .public) targetRPM=\(rpm, privacy: .public) targetReadback=\(result.targetReadback ?? -1, privacy: .public) actualRPM=\(result.actualRPM ?? -1, privacy: .public) mode=\(result.mode ?? -1, privacy: .public) contested=\(result.contested, privacy: .public) strategy=\(result.strategy.rawValue, privacy: .public)"
                     )
+                    results.append(
+                        HelperFanResult(
+                            index: fan.index,
+                            targetRPM: rpm,
+                            actualRPM: result.actualRPM,
+                            mode: result.mode,
+                            contested: result.contested
+                        )
+                    )
+                }
+                let summary =
+                    results
+                    .map { "fan \($0.index) → \(Int($0.targetRPM.rounded())) RPM" }
+                    .joined(separator: ", ")
+                return HelperResponse(
+                    id: command.id,
+                    ok: true,
+                    message: "Set \(summary)",
+                    actualRPM: results.first?.actualRPM,
+                    mode: results.first?.mode,
+                    contested: results.contains { $0.contested },
+                    fans: results
                 )
             }
-            let summary =
-                results
-                .map { "fan \($0.index) → \(Int($0.targetRPM.rounded())) RPM" }
-                .joined(separator: ", ")
-            return HelperResponse(
-                id: command.id,
-                ok: true,
-                message: "Set \(summary)",
-                actualRPM: results.first?.actualRPM,
-                mode: results.first?.mode,
-                contested: results.contains { $0.contested },
-                fans: results
-            )
         case .automatic:
             let failures = restoreAllFansToAutomatic()
             guard failures.isEmpty else {
@@ -377,23 +401,28 @@ private final class Daemon: NSObject, NSXPCListenerDelegate, MyFanHelperXPCProto
     // skip the Ftst reset.
     private func restoreAllFansToAutomatic() -> [String] {
         do {
-            let smc = try SMCClient()
-            let controller = FanController(smc: smc)
-            let fans = try controller.allFans()
-            var failures: [String] = []
-            for fan in fans {
-                do {
-                    try controller.returnToAutomatic(index: fan.index)
-                } catch {
-                    failures.append("fan \(fan.index): \(error.localizedDescription)")
+            return try withFanController { controller in
+                let fans = try controller.allFans()
+                var failures: [String] = []
+                for fan in fans {
+                    do {
+                        try controller.returnToAutomatic(index: fan.index)
+                    } catch let error as SMCError where error.isConnectionError {
+                        // 连接级故障交给 withFanController 丢弃旧连接并重试整次恢复。
+                        throw error
+                    } catch {
+                        failures.append("fan \(fan.index): \(error.localizedDescription)")
+                    }
                 }
+                do {
+                    try controller.resetForceTestIfAvailable()
+                } catch let error as SMCError where error.isConnectionError {
+                    throw error
+                } catch {
+                    failures.append("Ftst reset: \(error.localizedDescription)")
+                }
+                return failures
             }
-            do {
-                try controller.resetForceTestIfAvailable()
-            } catch {
-                failures.append("Ftst reset: \(error.localizedDescription)")
-            }
-            return failures
         } catch {
             return [error.localizedDescription]
         }

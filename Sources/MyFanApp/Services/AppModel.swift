@@ -28,8 +28,9 @@ final class AppModel: ObservableObject {
     private let targetRules = FanTargetRules()
     private var cancellables = Set<AnyCancellable>()
     private var manualApplyTask: Task<Void, Never>?
-    private var curveTask: Task<Void, Never>?
-    private var curveRunID: UUID?
+    /// 曲线模式下风扇在宽限期内尚未到位时，安排的一次性宽限期满后复检任务；
+    /// 正常稳态下为 nil，零额外轮询唤醒。
+    private var curveSyncTask: Task<Void, Never>?
     private var pendingFanTargetApplyPercent: Double?
     /// 风扇正在交还系统时用户又选了某个手动目标：不丢弃，交还完成后立即接管。
     private var manualIntentAfterRestore: Double?
@@ -41,7 +42,10 @@ final class AppModel: ObservableObject {
     private var suppressManualApply = false
     private var pendingModeActivationAfterHelperReady = false
     private let contestedStreakLimit = 2
+    /// 至少持续这么久仍不一致才亮横幅，避免 boostRefresh（0.25s）0.5 秒内误报。
+    private let contestedConfirmSeconds: TimeInterval = 1.5
     private var contestedStreak = 0
+    private var contestedSince: TimeInterval?
     /// 加速宽限期的基准：上一次明显变化的目标转速、变化时刻，以及转速
     /// 开始持续对不上的时刻（都用系统运行时间）。
     private var contestedTargetRPM: Double?
@@ -131,16 +135,21 @@ final class AppModel: ObservableObject {
         isWriting = true
         lastActionMessage = "status.checking_helper".localized
         Task {
+            var repaired = false
             do {
                 try await helperService.userRepair()
                 lastActionMessage = "status.helper_ready".localized
                 log.info("helper repaired")
-                activateSelectedModeAfterHelperReady()
+                repaired = true
             } catch {
                 lastActionMessage = error.localizedDescription
                 log.error("helper repair failed: \(error.localizedDescription, privacy: .public)")
             }
+            // 先解除 isWriting 再激活当前模式，避免曲线模式被 !isWriting 拦下。
             isWriting = false
+            if repaired {
+                activateSelectedModeAfterHelperReady()
+            }
         }
     }
 
@@ -277,32 +286,20 @@ final class AppModel: ObservableObject {
         }
 
         curveSuspended = false
-        if curveTask != nil {
-            return
-        }
+        curveSyncTask?.cancel()
+        curveSyncTask = nil
+        triggerCurveEvaluation()
+    }
 
-        let runID = UUID()
-        curveRunID = runID
-        curveTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                // The monitor's own poll already refreshes at the control tick;
-                // reading the published snapshot avoids doubling SMC traffic.
-                let snapshot = self.monitor.snapshot
-                let percent = self.effectiveCurveTargetPercent(for: snapshot.temperatureCelsius)
-                self.log.debug(
-                    "curve tick temp=\(snapshot.temperatureCelsius ?? -1, privacy: .public) percent=\(percent ?? -1, privacy: .public) writing=\(self.isWriting, privacy: .public) helperReady=\(self.helperReady, privacy: .public)"
-                )
-                if !self.isWriting, let percent {
-                    await self.applyCurveTargetIfNeeded(percent: percent)
-                }
-                try? await Task.sleep(nanoseconds: self.controlTickNanoseconds)
-            }
-            await MainActor.run {
-                guard self?.curveRunID == runID else { return }
-                self?.curveTask = nil
-                self?.curveRunID = nil
-            }
+    /// 始终通过异步 Task 触发评估：当由 @Published 的 willSet（如切到曲线模式）
+    /// 同步调用时，Task 会在下一拍 runloop 读取到已提交的 settings.controlMode、
+    /// isWriting 与最新温度，不会因读到旧值而静默丢弃。
+    private func triggerCurveEvaluation(for temperatureCelsius: Double? = nil) {
+        Task { [weak self] in
+            guard let self else { return }
+            let temperature = temperatureCelsius ?? self.monitor.snapshot.temperatureCelsius
+            guard let percent = self.effectiveCurveTargetPercent(for: temperature) else { return }
+            await self.applyCurveTargetIfNeeded(percent: percent)
         }
     }
 
@@ -407,14 +404,23 @@ final class AppModel: ObservableObject {
             dangerousUnlocked: dangerousUnlocked
         )
         let clamped = min(max(settings.manualPercent, range.lowerBound), range.upperBound)
-        guard clamped != settings.manualPercent else { return }
+        let didClamp = clamped != settings.manualPercent
+        if didClamp {
+            suppressManualApply = true
+            settings.manualPercent = clamped
+            suppressManualApply = false
+        }
 
-        suppressManualApply = true
-        settings.manualPercent = clamped
-        suppressManualApply = false
-
-        guard settings.controlMode == .manual, isManualControlActive, helperReady else { return }
-        applyManualPercentNow()
+        if settings.controlMode == .manual {
+            guard didClamp, isManualControlActive, helperReady else { return }
+            applyManualPercentNow()
+        } else if settings.controlMode == .curve, !curveSuspended, helperReady {
+            // 解锁/锁定极限区间后立即按新上下限重算曲线目标。
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.triggerCurveEvaluation(for: self.monitor.snapshot.temperatureCelsius)
+            }
+        }
     }
 
     private func bindHelperReadiness() {
@@ -432,28 +438,32 @@ final class AppModel: ObservableObject {
     }
 
     private func bindCurveSnapshot() {
+        // 单一事件流驱动曲线：由 monitor.$snapshot（温度/风扇变化）与 curvePoints 变更
+        // 直接触发评估，不再额外运行每秒一次的 Task.sleep 轮询循环。
         monitor.$snapshot
-            .map { [weak self] snapshot in
-                self?.effectiveCurveTargetPercent(for: snapshot.temperatureCelsius)
-            }
-            // Only drop exact repeats here: removeDuplicates compares adjacent
-            // inputs, so a slow climb would never pass an asymmetric threshold.
-            // applyCurveTargetIfNeeded applies the hysteresis against the value
-            // actually written last.
-            .removeDuplicates()
-            .sink { [weak self] percent in
+            .sink { [weak self] snapshot in
                 guard let self,
                     self.settings.controlMode == .curve,
                     !self.curveSuspended,
                     self.helperReady,
                     !self.isWriting,
-                    !self.fanApplyInFlight,
-                    let percent
+                    let percent = self.effectiveCurveTargetPercent(for: snapshot.temperatureCelsius)
                 else {
                     return
                 }
                 Task {
                     await self.applyCurveTargetIfNeeded(percent: percent)
+                }
+            }
+            .store(in: &cancellables)
+
+        settings.$curvePoints
+            .dropFirst()
+            .sink { [weak self] _ in
+                // @Published 在 willSet 发出，跳一拍 runloop 读取已提交的新 curve。
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.triggerCurveEvaluation(for: self.monitor.snapshot.temperatureCelsius)
                 }
             }
             .store(in: &cancellables)
@@ -478,15 +488,20 @@ final class AppModel: ObservableObject {
             settings.$showsMemoryModule,
             settings.$showsNetworkModule
         )
-        .map { $0 || $1 || $2 }
+        .map { cpu, memory, network -> SystemStatsMonitor.EnabledMetrics in
+            var metrics: SystemStatsMonitor.EnabledMetrics = []
+            if cpu { metrics.insert(.cpu) }
+            if memory { metrics.insert(.memory) }
+            if network { metrics.insert(.network) }
+            return metrics
+        }
         .removeDuplicates()
-        .sink { [weak self] anyModuleActive in
+        .sink { [weak self] metrics in
             guard let self else { return }
-            if anyModuleActive {
-                self.systemStats.start(refreshIntervalSeconds: self.settings.controlTickSeconds)
-            } else {
-                self.systemStats.stop()
-            }
+            self.systemStats.update(
+                metrics: metrics,
+                refreshIntervalSeconds: self.settings.controlTickSeconds
+            )
         }
         .store(in: &cancellables)
     }
@@ -536,10 +551,8 @@ final class AppModel: ObservableObject {
     }
 
     private func stopCurveRun() {
-        guard curveTask != nil else { return }
-        curveRunID = nil
-        curveTask?.cancel()
-        curveTask = nil
+        curveSyncTask?.cancel()
+        curveSyncTask = nil
         lastAppliedCurvePercent = nil
     }
 
@@ -571,14 +584,6 @@ final class AppModel: ObservableObject {
 
     private func boundedManualPercent(_ percent: Double) -> Double {
         min(max(percent, manualPercentRange.lowerBound), manualPercentRange.upperBound)
-    }
-
-    private var controlTickNanoseconds: UInt64 {
-        let seconds = min(
-            max(settings.controlTickSeconds, AppSettingsStore.controlTickRange.lowerBound),
-            AppSettingsStore.controlTickRange.upperBound
-        )
-        return UInt64(seconds * 1_000_000_000)
     }
 
     private func applyManualPercent(_ percent: Double) {
@@ -644,10 +649,13 @@ final class AppModel: ObservableObject {
         }
         guard didRunLiveControl, !snapshot.fans.isEmpty, let percent = livePercent else {
             contestedStreak = 0
+            contestedSince = nil
             controlContested = false
             // 交还系统后清掉基准，下次接管（哪怕同一档位）重新给加速时间。
             contestedTargetRPM = nil
             contestedMismatchSince = nil
+            curveSyncTask?.cancel()
+            curveSyncTask = nil
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -659,14 +667,20 @@ final class AppModel: ObservableObject {
         {
             contestedTargetRPM = reference
             contestedTargetChangedAt = now
+            // 宽限期基准已刷新，取消旧的一次性复检任务，下面按新宽限期重新排程。
+            curveSyncTask?.cancel()
+            curveSyncTask = nil
         }
         let mismatched = zip(snapshot.fans, targets).contains { fan, target in
             FanContestedRules.isContested(mode: fan.mode, actualRPM: fan.currentRPM, targetRPM: target)
         }
         if mismatched {
             contestedMismatchSince = contestedMismatchSince ?? now
+            scheduleCurveSyncCheckIfNeeded(now: now)
         } else {
             contestedMismatchSince = nil
+            curveSyncTask?.cancel()
+            curveSyncTask = nil
         }
         let contested = zip(snapshot.fans, targets).contains { fan, target in
             FanContestedRules.isContested(
@@ -679,10 +693,28 @@ final class AppModel: ObservableObject {
         }
         if contested {
             contestedStreak += 1
+            contestedSince = contestedSince ?? now
         } else {
             contestedStreak = 0
+            contestedSince = nil
         }
-        controlContested = contestedStreak >= contestedStreakLimit
+        let confirmedDuration = contestedSince.map { now - $0 } ?? 0
+        controlContested = contestedStreak >= contestedStreakLimit && confirmedDuration >= contestedConfirmSeconds
+    }
+
+    /// 宽限期内若转速一直停在错误值、导致 FanMonitor 不再发新快照，
+    /// 宽限期满后补跑一次曲线同步，避免漏掉 target-out-of-sync 重写。
+    private func scheduleCurveSyncCheckIfNeeded(now: TimeInterval) {
+        guard settings.controlMode == .curve, !curveSuspended, curveSyncTask == nil else { return }
+        let rampRemaining = FanContestedRules.rampGraceSeconds - (now - contestedTargetChangedAt)
+        let mismatchRemaining = contestedMismatchSince.map { FanContestedRules.maxMismatchSeconds - (now - $0) } ?? rampRemaining
+        let remaining = max(0.5, min(rampRemaining, mismatchRemaining) + 0.25)
+        curveSyncTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.curveSyncTask = nil
+            self.triggerCurveEvaluation()
+        }
     }
 
     private var currentLivePercent: Double? {

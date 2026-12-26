@@ -38,16 +38,41 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: 整理版本号
+      - name: 前置校验与整理版本号
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           version="${APP_VERSION#v}"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "版本号格式应为 X.Y.Z，实际为：$APP_VERSION" >&2
             exit 64
           fi
-          # Sparkle 用 CFBundleVersion 判断新旧，必须单调递增。
+          # 正式发布前秒级检查签名密钥，避免浪费完整编译与测试时间。
+          if [[ "$PUBLISH" == "true" && -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
+            echo "缺少仓库密钥 SPARKLE_ED_PRIVATE_KEY" >&2
+            exit 65
+          fi
+          # 读取仓内 VERSION 作为保底，并确保 Sparkle 构建号严格大于线上最新版本。
+          file_build=0
+          if [[ -f VERSION ]]; then
+            parsed_build="$(awk -F= '$1=="APP_BUILD"{print $2}' VERSION | tr -d '[:space:]')"
+            if [[ "$parsed_build" =~ ^[0-9]+$ ]]; then
+              file_build=$((10#$parsed_build))
+            fi
+          fi
+          run_build=$((111 + 10#$GITHUB_RUN_NUMBER))
+          build=$((file_build > run_build ? file_build : run_build))
+          latest_appcast="$(curl -fsSL --connect-timeout 10 --max-time 20 "https://github.com/${{ github.repository }}/releases/latest/download/appcast.xml" 2>/dev/null || true)"
+          latest_build="$(printf '%s' "$latest_appcast" | sed -n 's/.*<sparkle:version>\([0-9][0-9]*\)<\/sparkle:version>.*/\1/p' | head -1)"
+          if [[ "$latest_build" =~ ^[0-9]+$ ]]; then
+            latest_num=$((10#$latest_build))
+            if (( build <= latest_num )); then
+              build=$((latest_num + 1))
+            fi
+          fi
           echo "APP_VERSION=$version" >>"$GITHUB_ENV"
-          echo "APP_BUILD=$((100 + GITHUB_RUN_NUMBER))" >>"$GITHUB_ENV"
+          echo "APP_BUILD=$build" >>"$GITHUB_ENV"
+          echo "发布版本: v$version (build $build，线上最新: ${latest_build:-无})"
 
       - name: 工具链版本
         run: |
@@ -72,8 +97,12 @@ jobs:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
-            echo "缺少仓库密钥 SPARKLE_ED_PRIVATE_KEY" >&2
-            exit 65
+            if [[ "$PUBLISH" == "true" ]]; then
+              echo "缺少仓库密钥 SPARKLE_ED_PRIVATE_KEY" >&2
+              exit 65
+            fi
+            echo "手动演练未配置 SPARKLE_ED_PRIVATE_KEY，跳过 Sparkle 签名更新包"
+            exit 0
           fi
           ./scripts/generate_appcast.sh
 
@@ -84,7 +113,7 @@ jobs:
           mkdir -p "$staging"
           cp -R dist/MyFan.app "$staging/"
           ln -s /Applications "$staging/Applications"
-          hdiutil create -volname "MyFan $APP_VERSION" -fs HFS+ -format UDZO \
+          hdiutil create -volname "MyFan $APP_VERSION" -fs HFS+ -format UDZO -imagekey zlib-level=9 \
             -srcfolder "$staging" "dist/MyFan-v$APP_VERSION.dmg"
           rm -rf "$staging"
 

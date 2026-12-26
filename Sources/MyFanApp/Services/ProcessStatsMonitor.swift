@@ -85,14 +85,14 @@ enum AppGrouping {
     /// "N other processes".
     static let breakdownLimit = 8
 
-    struct Member: Equatable {
+    struct Member: Equatable, Sendable {
         let pid: pid_t
         let ownerAppPath: String?
         let cpuPercent: Double
         let memoryBytes: UInt64
     }
 
-    struct Group: Equatable {
+    struct Group: Equatable, Sendable {
         let key: String
         let ownerAppPath: String?
         /// Lowest pid in the group; names lone processes.
@@ -178,13 +178,14 @@ final class ProcessStatsMonitor: ObservableObject {
     /// stop from the closing popover must not kill the poll the open one
     /// depends on.
     private var clientCount = 0
-    private var previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)] = [:]
+    /// 使用系统单调运行时间（systemUptime）计算进程 CPU%，避免校时或休眠唤醒导致失真。
+    private var previousCPUTimes: [pid_t: (nanoseconds: UInt64, uptime: TimeInterval)] = [:]
     /// Owner and fallback name are stable per pid; cached so each sweep only
     /// walks the parent chain and resolves names for pids it has not seen.
     private var processCache: [pid_t: ProcessIdentity] = [:]
     /// Display name and row-sized icon per .app bundle path. Survives stop()
-    /// so reopening a popover never refetches; bounded by the number of
-    /// distinct apps the user runs.
+    /// so reopening a popover never refetches; capped to bound long-run memory.
+    private static let appIdentityCacheLimit = 128
     private var appIdentityCache: [String: (name: String, icon: NSImage)] = [:]
     /// Breakdown row names per pid ("Claude Helper (Renderer)"), resolved
     /// only for processes that actually appear in a breakdown; pruned with
@@ -220,56 +221,34 @@ final class ProcessStatsMonitor: ObservableObject {
         guard clientCount == 0 else { return }
         pollTask?.cancel()
         pollTask = nil
+        previousCPUTimes = [:]
         processCache = [:]
         processNameCache = [:]
     }
 
     private func sampleNow() async {
         // Asked only while a detail popover polls, once per sweep.
-        let privileged = ProcessUsageMerge.index(await privilegedSource?() ?? [])
+        let privilegedList = await privilegedSource?() ?? []
         guard !Task.isCancelled else { return }
-        // The syscall sweep (hundreds of pids every tick, plus parent-chain
-        // walks for unseen ones) runs off the main thread; only app names and
-        // icons — main-thread API — resolve here, cached per app.
+        // 索引、系统调用扫描、按应用聚合与 Top 15 排序全部在后台 readQueue 完成；
+        // 回到主线程只解析展示用的少数应用名称与图标。
         let batch = await Self.readSamplesAsync(
             previousCPUTimes: previousCPUTimes,
-            knownPIDs: Set(processCache.keys),
-            privileged: privileged,
+            knownIdentities: processCache,
+            privilegedList: privilegedList,
+            topLimit: Self.expandedCount,
             queue: readQueue
         )
         // stop() can land while the sweep is off-main; a stale publish would
         // repopulate the cache it just cleared.
         guard !Task.isCancelled else { return }
 
-        var members: [AppGrouping.Member] = []
-        var nextCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)] = [:]
-        var nextProcessCache: [pid_t: ProcessIdentity] = [:]
+        previousCPUTimes = batch.nextCPUTimes
+        processCache = batch.nextProcessCache
+        processNameCache = processNameCache.filter { batch.nextProcessCache[$0.key] != nil }
 
-        for sample in batch.samples {
-            guard let identity = processCache[sample.pid] ?? sample.identity else { continue }
-            nextProcessCache[sample.pid] = identity
-            nextCPUTimes[sample.pid] = (sample.cpuNanoseconds, batch.readAt)
-            members.append(
-                AppGrouping.Member(
-                    pid: sample.pid,
-                    ownerAppPath: identity.ownerAppPath,
-                    cpuPercent: sample.cpuPercent,
-                    memoryBytes: sample.memoryBytes
-                )
-            )
-        }
-
-        previousCPUTimes = nextCPUTimes
-        processCache = nextProcessCache
-        processNameCache = processNameCache.filter { nextProcessCache[$0.key] != nil }
-
-        // Breakdowns ride on this same sweep: no extra timer or syscalls, and
-        // only the listed apps' top processes get a name lookup.
-        let groups = AppGrouping.aggregate(members)
-        let topCPU = groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(Self.expandedCount)
-        let topMemory = groups.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(Self.expandedCount)
-        topCPUApps = topCPU.compactMap { usage(for: $0, metric: .cpu) }
-        topMemoryApps = topMemory.compactMap { usage(for: $0, metric: .memory) }
+        topCPUApps = batch.topCPU.compactMap { usage(for: $0, metric: .cpu) }
+        topMemoryApps = batch.topMemory.compactMap { usage(for: $0, metric: .memory) }
     }
 
     private func breakdown(of group: AppGrouping.Group, metric: AppGrouping.Metric) -> [ProcessUsage] {
@@ -323,6 +302,13 @@ final class ProcessStatsMonitor: ObservableObject {
 
     private func appIdentity(forAppBundle path: String) -> (name: String, icon: NSImage) {
         if let cached = appIdentityCache[path] { return cached }
+        if appIdentityCache.count >= Self.appIdentityCacheLimit {
+            let activePaths = Set(processCache.values.compactMap(\.ownerAppPath))
+            appIdentityCache = appIdentityCache.filter { activePaths.contains($0.key) }
+            if appIdentityCache.count >= Self.appIdentityCacheLimit {
+                appIdentityCache.removeAll(keepingCapacity: true)
+            }
+        }
         let identity = (
             name: Self.appDisplayName(atPath: path),
             icon: Self.rowSizedIcon(NSWorkspace.shared.icon(forFile: path))
@@ -380,16 +366,21 @@ final class ProcessStatsMonitor: ObservableObject {
     }
 
     nonisolated private static func readSamplesAsync(
-        previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
-        knownPIDs: Set<pid_t>,
-        privileged: [Int32: HelperProcessUsage],
+        previousCPUTimes: [pid_t: (nanoseconds: UInt64, uptime: TimeInterval)],
+        knownIdentities: [pid_t: ProcessIdentity],
+        privilegedList: [HelperProcessUsage],
+        topLimit: Int,
         queue: DispatchQueue
     ) async -> ProcessSampleBatch {
         await withCheckedContinuation { (continuation: CheckedContinuation<ProcessSampleBatch, Never>) in
             queue.async {
                 continuation.resume(
                     returning: ProcessSampler.readSamples(
-                        previousCPUTimes: previousCPUTimes, knownPIDs: knownPIDs, privileged: privileged)
+                        previousCPUTimes: previousCPUTimes,
+                        knownIdentities: knownIdentities,
+                        privilegedList: privilegedList,
+                        topLimit: topLimit
+                    )
                 )
             }
         }
@@ -402,19 +393,11 @@ private struct ProcessIdentity: Sendable {
     let bsdName: String?
 }
 
-private struct RawProcessSample: Sendable {
-    let pid: pid_t
-    let cpuNanoseconds: UInt64
-    let cpuPercent: Double
-    let memoryBytes: UInt64
-    /// Resolved off-main only for pids the caller has not seen; nil for known
-    /// pids, and for unseen ones with neither an owning app nor a name.
-    let identity: ProcessIdentity?
-}
-
 private struct ProcessSampleBatch: Sendable {
-    let samples: [RawProcessSample]
-    let readAt: Date
+    let topCPU: [AppGrouping.Group]
+    let topMemory: [AppGrouping.Group]
+    let nextCPUTimes: [pid_t: (nanoseconds: UInt64, uptime: TimeInterval)]
+    let nextProcessCache: [pid_t: ProcessIdentity]
 }
 
 /// Raw pid sweep (proc_listallpids + per-pid rusage, plus names and the
@@ -434,12 +417,16 @@ private enum ProcessSampler {
     private static let maxLineageDepth = 16
 
     static func readSamples(
-        previousCPUTimes: [pid_t: (nanoseconds: UInt64, at: Date)],
-        knownPIDs: Set<pid_t>,
-        privileged: [Int32: HelperProcessUsage] = [:]
+        previousCPUTimes: [pid_t: (nanoseconds: UInt64, uptime: TimeInterval)],
+        knownIdentities: [pid_t: ProcessIdentity],
+        privilegedList: [HelperProcessUsage] = [],
+        topLimit: Int
     ) -> ProcessSampleBatch {
-        let now = Date()
-        var samples: [RawProcessSample] = []
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        let privileged = ProcessUsageMerge.index(privilegedList)
+        var members: [AppGrouping.Member] = []
+        var nextCPUTimes: [pid_t: (nanoseconds: UInt64, uptime: TimeInterval)] = [:]
+        var nextProcessCache: [pid_t: ProcessIdentity] = [:]
         // Shared by every unseen pid's walk this sweep: siblings share parents.
         var lineageMemo: [pid_t: (parent: pid_t, path: String?)] = [:]
 
@@ -452,25 +439,37 @@ private enum ProcessSampler {
                 let raw = ProcessUsageMerge.reading(for: pid, privileged: privileged, localRead: readRawUsage)
             else { continue }
 
+            guard let identity = knownIdentities[pid] ?? identity(pid: pid, memo: &lineageMemo) else { continue }
+
             var cpuPercent = 0.0
             if let previous = previousCPUTimes[pid], raw.cpuNanoseconds >= previous.nanoseconds {
-                let elapsed = now.timeIntervalSince(previous.at)
+                let elapsed = nowUptime - previous.uptime
                 if elapsed > 0 {
                     cpuPercent = Double(raw.cpuNanoseconds - previous.nanoseconds) / 1_000_000_000 / elapsed * 100
                 }
             }
 
-            samples.append(
-                RawProcessSample(
+            nextProcessCache[pid] = identity
+            nextCPUTimes[pid] = (raw.cpuNanoseconds, nowUptime)
+            members.append(
+                AppGrouping.Member(
                     pid: pid,
-                    cpuNanoseconds: raw.cpuNanoseconds,
+                    ownerAppPath: identity.ownerAppPath,
                     cpuPercent: cpuPercent,
-                    memoryBytes: raw.memoryBytes,
-                    identity: knownPIDs.contains(pid) ? nil : identity(pid: pid, memo: &lineageMemo)
+                    memoryBytes: raw.memoryBytes
                 )
             )
         }
-        return ProcessSampleBatch(samples: samples, readAt: now)
+
+        let groups = AppGrouping.aggregate(members)
+        let topCPU = Array(groups.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(topLimit))
+        let topMemory = Array(groups.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(topLimit))
+        return ProcessSampleBatch(
+            topCPU: topCPU,
+            topMemory: topMemory,
+            nextCPUTimes: nextCPUTimes,
+            nextProcessCache: nextProcessCache
+        )
     }
 
     private static func allPIDs() -> [pid_t] {

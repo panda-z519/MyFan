@@ -2,11 +2,18 @@ import AppKit
 
 @MainActor
 enum FanIconRenderer {
-    private static var imageCache = [String: NSImage]()
-    /// Rotation is cached per rounded degree, so the cache stays small unless
-    /// the user cycles through many custom colors; clear it before it can grow
-    /// past a few full revolutions worth of entries.
-    private static let imageCacheLimit = 1440
+    private struct CacheKey: Hashable {
+        let red: UInt8
+        let green: UInt8
+        let blue: UInt8
+        let alpha: UInt8
+        /// 四叶扇具 90° 旋转对称性，折叠到 0..<90 即可将缓存规模压低 75%。
+        let foldedDegree: UInt8
+    }
+
+    private static var imageCache = [CacheKey: NSImage]()
+    /// 90 帧/色 × 4 种常用色 = 360，避免长时间切换颜色后缓存无限膨胀。
+    private static let imageCacheLimit = 360
 
     private static let canvasSize = NSSize(width: 18, height: 18)
     private static let symbolRect = NSRect(x: 1, y: 1, width: 16, height: 16)
@@ -29,7 +36,8 @@ enum FanIconRenderer {
     static func image(color: NSColor, rotation: CGFloat) -> NSImage? {
         guard let sprite else { return nil }
         let drawColor = color.usingColorSpace(.sRGB) ?? color
-        let cacheKey = cacheKey(color: drawColor, rotation: rotation)
+        let foldedDegree = Self.foldedRotationDegree(rotation)
+        let cacheKey = cacheKey(color: drawColor, foldedDegree: foldedDegree)
         if let image = imageCache[cacheKey] {
             return image
         }
@@ -62,7 +70,7 @@ enum FanIconRenderer {
         // Pivot on the sprite centroid and land it on the canvas center.
         ctx.saveGState()
         ctx.translateBy(x: CGFloat(pixelSize) / 2, y: CGFloat(pixelSize) / 2)
-        ctx.rotate(by: rotation * .pi / 180)
+        ctx.rotate(by: CGFloat(foldedDegree) * .pi / 180)
         ctx.scaleBy(x: outputScale / spriteScale, y: outputScale / spriteScale)
         ctx.translateBy(x: -sprite.pivot.x, y: -sprite.pivot.y)
         ctx.draw(
@@ -87,23 +95,26 @@ enum FanIconRenderer {
         return image
     }
 
-    private static func cacheKey(color: NSColor, rotation: CGFloat) -> String {
+    /// 四重旋转对称：任意角度折叠到 0..<90°，消除 360° 冗余帧与负角差异。
+    static func foldedRotationDegree(_ rotation: CGFloat) -> Int {
+        let rounded = Int(rotation.rounded())
+        return ((rounded % 90) + 90) % 90
+    }
+
+    private static func cacheKey(color: NSColor, foldedDegree: Int) -> CacheKey {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
         color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
 
-        let roundedRotation = Int(rotation.rounded())
-        return [
-            Int((red * 255).rounded()),
-            Int((green * 255).rounded()),
-            Int((blue * 255).rounded()),
-            Int((alpha * 255).rounded()),
-            roundedRotation,
-        ]
-        .map(String.init)
-        .joined(separator: ":")
+        return CacheKey(
+            red: UInt8(min(max((red * 255).rounded(), 0), 255)),
+            green: UInt8(min(max((green * 255).rounded(), 0), 255)),
+            blue: UInt8(min(max((blue * 255).rounded(), 0), 255)),
+            alpha: UInt8(min(max((alpha * 255).rounded(), 0), 255)),
+            foldedDegree: UInt8(foldedDegree)
+        )
     }
 
     /// Renders the unrotated glyph once into the sprite bitmap and locates
