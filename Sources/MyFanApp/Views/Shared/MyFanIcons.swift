@@ -84,7 +84,7 @@ private struct GlyphShape: Shape {
     }
 }
 
-private struct GlyphDrawing {
+struct GlyphDrawing {
     var stroke = Path()
     var fill = Path()
 }
@@ -204,8 +204,17 @@ private func eyeOutline() -> Path {
 // MARK: - 图标
 
 extension MyFanGlyph {
+    /// 60 个自绘矢量图标全部只构建一次路径，避免每次重绘反复跑三角函数与曲线采样。
+    private static let cachedDrawings: [MyFanGlyph: GlyphDrawing] = Dictionary(
+        uniqueKeysWithValues: allCases.map { ($0, $0.buildDrawing()) }
+    )
+
+    var drawing: GlyphDrawing {
+        Self.cachedDrawings[self] ?? buildDrawing()
+    }
+
     // swiftlint:disable:next cyclomatic_complexity function_body_length
-    fileprivate var drawing: GlyphDrawing {
+    private func buildDrawing() -> GlyphDrawing {
         var d = GlyphDrawing()
         switch self {
         case .cpu:

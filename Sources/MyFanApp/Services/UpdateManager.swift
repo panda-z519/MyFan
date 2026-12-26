@@ -34,8 +34,10 @@ final class UpdateManager: ObservableObject {
     /// `defaults write io.github.pandaz519.MyFan updateFeedURLOverride <url>`.
     nonisolated static let feedURLOverrideDefaultsKey = "updateFeedURLOverride"
     static let resumeCheckAttemptLimit = 300
-    static let backgroundCheckInterval: TimeInterval = 30 * 60
-    static let backgroundCheckThrottle: TimeInterval = 5 * 60
+    /// 静默检查拉宽到 4 小时定时 / 1 小时弹窗限流，减少活跃使用时频繁发起 HTTPS/XML 会话；
+    /// 手动点击“检查更新”不受限流影响。
+    static let backgroundCheckInterval: TimeInterval = 4 * 60 * 60
+    static let backgroundCheckThrottle: TimeInterval = 60 * 60
     static let resumeCheckRetryDelay = 0.25
 
     @Published private(set) var phase: Phase = .idle
@@ -154,9 +156,13 @@ final class UpdateManager: ObservableObject {
     func startBackgroundDiscovery() {
         guard backgroundCheckTimer == nil else { return }
         let interval = backgroundCheckIntervalProvider()
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.requestBackgroundCheck()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.requestBackgroundCheck()
             }
         }
         timer.tolerance = interval / 10

@@ -100,6 +100,7 @@ struct MemoryModuleDetailView: View {
                 apps: processes.topMemoryApps,
                 valueText: { AppFormatters.memoryGigabytes($0.memoryBytes) },
                 fraction: { Double($0.memoryBytes) / barScale },
+                breakdownForApp: { processes.breakdown(for: $0, metric: .memory) },
                 tint: tint,
                 isExpanded: $isExpanded
             )

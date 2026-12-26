@@ -29,9 +29,13 @@ final class ModulePreviewSimulator: ObservableObject {
     private func start() {
         guard timer == nil else { return }
         step()
-        let timer = Timer(timeInterval: Self.tickSeconds, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.step()
+        let timer = Timer(timeInterval: Self.tickSeconds, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.step()
             }
         }
         RunLoop.main.add(timer, forMode: .common)

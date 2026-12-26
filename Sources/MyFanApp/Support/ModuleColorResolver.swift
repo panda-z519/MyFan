@@ -70,7 +70,7 @@ enum ModuleColorResolver {
 
     static func previewStyle(
         for mode: ModuleColorMode,
-        metric: PercentModuleStatusLabel.Metric,
+        metric: PercentModuleMetric,
         settings: AppSettingsStore
     ) -> AnyShapeStyle {
         switch mode {
@@ -99,8 +99,108 @@ enum ModuleColorResolver {
         tint(hexString: hexString, adaptsToWindowBackground: false)
     }
 
+    // MARK: - 纯 AppKit 菜单栏 NSColor（零 SwiftUI 桥接，按外观缓存）
+
+    static func menuBarGlyphColor(isDarkBar: Bool) -> NSColor {
+        isDarkBar ? .white : .black
+    }
+
+    static func menuBarGrayColor(isDarkBar: Bool) -> NSColor {
+        isDarkBar ? darkMenuBarGray : lightMenuBarGray
+    }
+
+    static func menuBarChartPlateColor(isDarkBar: Bool) -> NSColor {
+        isDarkBar ? darkChartPlate : lightChartPlate
+    }
+
+    static func menuBarPercentNSColor(
+        metric: PercentModuleMetric,
+        percent: Double?,
+        settings: AppSettingsStore,
+        isDarkBar: Bool
+    ) -> NSColor {
+        let mode = metric == .cpu ? settings.cpuColorMode : settings.memoryColorMode
+        switch mode {
+        case .multicolor:
+            switch metric {
+            case .cpu:
+                return isDarkBar ? darkMenuBarTeal : lightMenuBarTeal
+            case .memory:
+                return isDarkBar ? darkMenuBarIndigo : lightMenuBarIndigo
+            }
+        case .mono:
+            return menuBarGlyphColor(isDarkBar: isDarkBar)
+        case .gray:
+            return menuBarGrayColor(isDarkBar: isDarkBar)
+        case .load:
+            let band: LoadBand
+            let hex: String
+            if metric == .cpu {
+                band = SystemLoadRules.loadBand(
+                    forPercent: percent,
+                    normalUpperPercent: settings.cpuNormalUpperPercent,
+                    hotLowerPercent: settings.cpuHotLowerPercent
+                )
+                switch band {
+                case .normal: hex = settings.cpuNormalColorHex
+                case .elevated: hex = settings.cpuMediumColorHex
+                case .high: hex = settings.cpuHotColorHex
+                }
+            } else {
+                band = SystemLoadRules.loadBand(
+                    forPercent: percent,
+                    normalUpperPercent: settings.memoryNormalUpperPercent,
+                    hotLowerPercent: settings.memoryHotLowerPercent
+                )
+                switch band {
+                case .normal: hex = settings.memoryNormalColorHex
+                case .elevated: hex = settings.memoryMediumColorHex
+                case .high: hex = settings.memoryHotColorHex
+                }
+            }
+            return menuBarTintNSColor(hexString: hex, isDarkBar: isDarkBar)
+        }
+    }
+
+    static func menuBarNetworkArrowNSColors(
+        settings: AppSettingsStore,
+        isDarkBar: Bool
+    ) -> (up: NSColor, down: NSColor) {
+        switch settings.networkColorMode {
+        case .multicolor:
+            return (
+                menuBarTintNSColor(hexString: settings.networkUpColorHex, isDarkBar: isDarkBar),
+                menuBarTintNSColor(hexString: settings.networkDownColorHex, isDarkBar: isDarkBar)
+            )
+        case .mono, .load:
+            let glyph = menuBarGlyphColor(isDarkBar: isDarkBar)
+            return (glyph, glyph)
+        case .gray:
+            let gray = menuBarGrayColor(isDarkBar: isDarkBar)
+            return (gray, gray)
+        }
+    }
+
+    static func menuBarTintNSColor(hexString: String, isDarkBar: Bool) -> NSColor {
+        let key = (isDarkBar ? "d:" : "l:") + hexString
+        if let cached = adaptedMenuBarNSColors[key] {
+            return cached
+        }
+        let resolved: NSColor
+        if let base = NSColor(hexString: hexString) {
+            resolved = AppearancePalette.menuBarVariant(of: base, isDark: isDarkBar)
+        } else {
+            resolved = menuBarGlyphColor(isDarkBar: isDarkBar)
+        }
+        if adaptedMenuBarNSColors.count >= adaptedMenuBarNSColorLimit {
+            adaptedMenuBarNSColors.removeAll(keepingCapacity: true)
+        }
+        adaptedMenuBarNSColors[key] = resolved
+        return resolved
+    }
+
     private static func multicolor(
-        for metric: PercentModuleStatusLabel.Metric,
+        for metric: PercentModuleMetric,
         adaptsToWindowBackground: Bool
     ) -> Color {
         switch metric {
@@ -141,8 +241,27 @@ enum ModuleColorResolver {
 
     private static let adaptedIndigo = AppearancePalette.lightAdapted(.indigo)
     private static let menuBarIndigo = AppearancePalette.menuBarAdapted(.systemIndigo)
+    private static let darkMenuBarTeal = resolveSystemMenuBarColor(.systemTeal, isDarkBar: true)
+    private static let lightMenuBarTeal = resolveSystemMenuBarColor(.systemTeal, isDarkBar: false)
+    private static let darkMenuBarIndigo = resolveSystemMenuBarColor(.systemIndigo, isDarkBar: true)
+    private static let lightMenuBarIndigo = resolveSystemMenuBarColor(.systemIndigo, isDarkBar: false)
+    private static let darkMenuBarGray = NSColor.white.withAlphaComponent(0.55)
+    private static let lightMenuBarGray = NSColor.black.withAlphaComponent(0.55)
+    private static let darkChartPlate = NSColor.black.withAlphaComponent(0.3)
+    private static let lightChartPlate = NSColor.black.withAlphaComponent(0.1)
     private static let adaptedTintLimit = 64
     private static var adaptedTints: [String: Color] = [:]
+    private static let adaptedMenuBarNSColorLimit = 128
+    private static var adaptedMenuBarNSColors: [String: NSColor] = [:]
+
+    private static func resolveSystemMenuBarColor(_ color: NSColor, isDarkBar: Bool) -> NSColor {
+        let appearance = NSAppearance(named: isDarkBar ? .darkAqua : .aqua)
+        var resolved = color
+        appearance?.performAsCurrentDrawingAppearance {
+            resolved = AppearancePalette.menuBarVariant(of: color, isDark: isDarkBar)
+        }
+        return resolved
+    }
 
     /// Hierarchical `.secondary` loses its vibrancy blend inside a status item
     /// and renders as a muddy gray on the wallpaper; a plain alpha does not.

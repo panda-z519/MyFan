@@ -79,6 +79,8 @@ struct TopAppsCard: View {
     var hasSampled = true
     let valueText: (any ResourceAmounts) -> String
     let fraction: (any ResourceAmounts) -> Double
+    /// 按需读取已展开应用的子进程列表；未传时回退使用 `usage.processes`。
+    var breakdownForApp: ((String) -> [ProcessUsage])?
     let tint: Color
     @Binding var isExpanded: Bool
 
@@ -91,7 +93,12 @@ struct TopAppsCard: View {
                 .foregroundStyle(Theme.HUD.textSecondary)
             if hasSampled, !apps.isEmpty {
                 ForEach(apps.prefix(rowLimit)) { usage in
-                    let showsBreakdown = expandedAppID == usage.id && !usage.processes.isEmpty
+                    let expandable = usage.canExpand || !usage.processes.isEmpty
+                    let resolvedProcesses =
+                        expandedAppID == usage.id && expandable
+                        ? (breakdownForApp?(usage.id) ?? usage.processes)
+                        : []
+                    let showsBreakdown = !resolvedProcesses.isEmpty
                     VStack(alignment: .leading, spacing: 6) {
                         AppUsageRow(
                             usage: usage,
@@ -99,11 +106,11 @@ struct TopAppsCard: View {
                             fraction: fraction(usage),
                             tint: tint,
                             isBreakdownShown: showsBreakdown,
-                            toggleBreakdown: usage.processes.isEmpty ? nil : { toggle(usage.id) }
+                            toggleBreakdown: expandable ? { toggle(usage.id) } : nil
                         )
                         if showsBreakdown {
                             ProcessBreakdownList(
-                                processes: usage.processes,
+                                processes: resolvedProcesses,
                                 valueText: valueText,
                                 fraction: fraction,
                                 tint: tint

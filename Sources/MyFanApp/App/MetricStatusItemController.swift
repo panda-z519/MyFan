@@ -2,26 +2,18 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The label's laid-out width, reported back so the controller can size the
-/// status item — the style settings (spacing, graph length) change it live.
-private struct StatusLabelWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-/// One system-module menu bar item (CPU, RAM, or network): a SwiftUI label
-/// embedded in the status button plus a detail popover. Each module stays an
-/// independent item with its own click target and drag position.
+/// One system-module menu bar item (CPU, RAM, network, or battery): a pure AppKit
+/// `MenuBarModulesView` embedded in the status button plus a detail popover. Each
+/// module stays an independent item with its own click target and drag position.
 @MainActor
 final class MetricStatusItemController: NSObject {
     struct Configuration {
+        let module: SystemModuleKind
         let autosaveName: String
+        let display: MenuBarModulesDisplay
+        let settings: AppSettingsStore
         /// Closure so the title re-resolves on language change.
         let makeAccessibilityTitle: () -> String
-        let makeLabel: () -> AnyView
         let makeDetail: () -> AnyView
         var onPopoverOpen: (() -> Void)?
     }
@@ -29,7 +21,7 @@ final class MetricStatusItemController: NSObject {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private let configuration: Configuration
-    private var labelHostingView: NSHostingView<AnyView>?
+    private let modulesView: MenuBarModulesView
     private var labelWidthConstraint: NSLayoutConstraint?
     private var cancellables = Set<AnyCancellable>()
 
@@ -37,6 +29,7 @@ final class MetricStatusItemController: NSObject {
         self.configuration = configuration
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = configuration.autosaveName
+        modulesView = MenuBarModulesView(modules: [configuration.module], fused: false)
 
         super.init()
 
@@ -48,36 +41,58 @@ final class MetricStatusItemController: NSObject {
         // re-rendering and animating on every stats tick while closed.
         popover.delegate = self
 
+        modulesView.onWidthChange = { [weak self] width in
+            self?.applyLength(labelWidth: width)
+        }
+        modulesView.apply(values: configuration.display.values, settings: configuration.settings)
+
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(togglePopover)
             button.setAccessibilityTitle(configuration.makeAccessibilityTitle())
 
-            let hostingView = NSHostingView(rootView: wrappedLabel())
-            // 只在创建时测量一次；之后关掉 NSHostingView 自带的尺寸约束，
-            // 否则状态项每次重绘快照都会 minSize → 重新测量全部文字。
-            // 宽度变化（样式、间距、图表长度）由标签上报的宽度驱动。
-            let initialSize = hostingView.fittingSize
-            hostingView.sizingOptions = []
-            hostingView.translatesAutoresizingMaskIntoConstraints = false
-            button.addSubview(hostingView)
-            let width = hostingView.widthAnchor.constraint(equalToConstant: max(1, ceil(initialSize.width)))
+            let initialWidth = max(1, ceil(modulesView.totalWidth))
+            modulesView.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(modulesView)
+            let width = modulesView.widthAnchor.constraint(equalToConstant: initialWidth)
             NSLayoutConstraint.activate([
-                hostingView.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                hostingView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                modulesView.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                modulesView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
                 width,
-                hostingView.heightAnchor.constraint(equalToConstant: max(1, ceil(initialSize.height))),
+                modulesView.heightAnchor.constraint(equalToConstant: MenuBarModulesLayout.barHeight),
             ])
-            labelHostingView = hostingView
             labelWidthConstraint = width
-            applyLength(labelWidth: initialSize.width)
+            applyLength(labelWidth: initialWidth)
         }
+
+        configuration.display.$values
+            .dropFirst()
+            .sink { [weak self] values in
+                guard let self else { return }
+                self.modulesView.apply(values: values, settings: self.configuration.settings)
+            }
+            .store(in: &cancellables)
+
+        MenuBarModulesView.styleChangesPublisher(for: [configuration.module], settings: configuration.settings)
+            .sink { [weak self] _ in
+                // @Published 在 willSet 发出，跳一拍 runloop 读取已提交的设置值。
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.modulesView.apply(
+                        values: self.configuration.display.values,
+                        settings: self.configuration.settings
+                    )
+                }
+            }
+            .store(in: &cancellables)
 
         // Rebuild both views when the app language changes.
         LocalizationManager.shared.$bundle
             .dropFirst()
             .sink { [weak self] _ in
-                self?.rebuildViews()
+                DispatchQueue.main.async {
+                    self?.rebuildViews()
+                }
             }
             .store(in: &cancellables)
     }
@@ -91,28 +106,13 @@ final class MetricStatusItemController: NSObject {
 
     func rebuildViews() {
         statusItem.button?.setAccessibilityTitle(configuration.makeAccessibilityTitle())
-        labelHostingView?.rootView = wrappedLabel()
+        modulesView.apply(values: configuration.display.values, settings: configuration.settings)
+        applyLength(labelWidth: modulesView.totalWidth)
         (popover.contentViewController as? NSHostingController<AnyView>)?.rootView = detailRoot()
     }
 
     private func detailRoot() -> AnyView {
         AnyView(configuration.makeDetail())
-    }
-
-    private func wrappedLabel() -> AnyView {
-        AnyView(
-            configuration.makeLabel()
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: StatusLabelWidthKey.self, value: proxy.size.width)
-                    }
-                )
-                .onPreferenceChange(StatusLabelWidthKey.self) { [weak self] width in
-                    Task { @MainActor in
-                        self?.applyLength(labelWidth: width)
-                    }
-                }
-        )
     }
 
     @objc private func togglePopover() {
@@ -133,8 +133,6 @@ final class MetricStatusItemController: NSObject {
 
     private func applyLength(labelWidth: CGFloat) {
         guard labelWidth > 0 else { return }
-        // No slack: at Together spacing the item hugs its content so the only
-        // gap left is the system's own one between status items.
         let width = ceil(labelWidth)
         if let labelWidthConstraint, abs(labelWidthConstraint.constant - width) > 0.5 {
             labelWidthConstraint.constant = width

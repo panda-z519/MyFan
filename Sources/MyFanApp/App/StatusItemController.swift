@@ -31,6 +31,23 @@ final class StatusItemController: NSObject {
     /// 上次设给按钮的标题。AppKit 读回的 attributedTitle 会补上自己的属性，
     /// 和新标题比较可能永远不相等，所以和自己记下的值比较。
     private var lastButtonTitle: NSAttributedString?
+    private var lastRenderKey: FanRenderKey?
+    private var cachedStatusColor: NSColor?
+    private var cachedTitle: NSAttributedString?
+    private var appearanceObservation: NSKeyValueObservation?
+
+    private struct FanRenderKey: Equatable {
+        let temperatureText: String
+        let fanColorStyle: FanColorStyle
+        let band: TemperatureBand
+        let colorHex: String
+        let isDarkBar: Bool
+    }
+
+    private static let statusTitleFont = NSFont.monospacedDigitSystemFont(
+        ofSize: NSFont.systemFontSize,
+        weight: .medium
+    )
 
     var autosaveName: String { statusItem.autosaveName }
 
@@ -64,6 +81,20 @@ final class StatusItemController: NSObject {
             button.action = #selector(handleClick)
             button.imagePosition = .imageLeading
             button.imageScaling = .scaleProportionallyDown
+            // 监听菜单栏浅/深外观切换，与右侧模块同步即时反色，不等下一次轮询。
+            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+                let refresh: @MainActor () -> Void = {
+                    guard let self else { return }
+                    self.updateStatusItem(snapshot: self.model.monitor.snapshot)
+                }
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated(refresh)
+                } else {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated(refresh)
+                    }
+                }
+            }
         }
 
         model.monitor.$snapshot
@@ -71,6 +102,12 @@ final class StatusItemController: NSObject {
                 self?.updateStatusItem(snapshot: snapshot)
             }
             .store(in: &cancellables)
+
+        // 风扇每次轮询结束都通知合并状态栏，即使温度抖动小于 0.5°C 未发布快照，
+        // 也能把挂起的模块读数与风扇同拍提交，并在壁纸切换时及时刷新配色。
+        model.monitor.onPollTick = { [weak self] in
+            self?.handleFanPollTick()
+        }
 
         model.systemStats.$snapshot
             .map(\.cpuPercent)
@@ -83,6 +120,8 @@ final class StatusItemController: NSObject {
 
         Publishers.MergeMany(
             model.settings.$temperatureUnit.map { _ in () }.eraseToAnyPublisher(),
+            model.settings.$normalUpperCelsius.map { _ in () }.eraseToAnyPublisher(),
+            model.settings.$hotLowerCelsius.map { _ in () }.eraseToAnyPublisher(),
             model.settings.$normalColorHex.map { _ in () }.eraseToAnyPublisher(),
             model.settings.$mediumColorHex.map { _ in () }.eraseToAnyPublisher(),
             model.settings.$hotColorHex.map { _ in () }.eraseToAnyPublisher(),
@@ -165,6 +204,7 @@ final class StatusItemController: NSObject {
         button.image = nil
         button.attributedTitle = NSAttributedString()
         lastButtonTitle = nil
+        lastRenderKey = nil
         // No whole-block flash: each segment must keep reading as its own
         // control while they share the item.
         if let cell = button.cell as? NSButtonCell {
@@ -200,11 +240,27 @@ final class StatusItemController: NSObject {
         (statusItem.button?.cell as? NSButtonCell)?.highlightsBy = standaloneHighlight
         statusItem.length = NSStatusItem.variableLength
         statusItem.button?.setAccessibilityTitle(nil)
+        lastRenderKey = nil
         updateStatusItem(snapshot: model.monitor.snapshot)
     }
 
     func leadingContentDidResize() {
         updateBlockLength()
+        syncLeadingAccessibilityTitle(temperature: lastRenderKey?.temperatureText)
+    }
+
+    private func syncLeadingAccessibilityTitle(temperature: String?) {
+        guard let leadingContent else { return }
+        let tempText =
+            temperature
+            ?? AppFormatters.temperature(
+                model.monitor.snapshot.temperatureCelsius,
+                unit: model.settings.temperatureUnit
+            )
+        let accessibilityTitle = "\(leadingContent.accessibilityTitle), \(tempText)"
+        if statusItem.button?.accessibilityTitle() != accessibilityTitle {
+            statusItem.button?.setAccessibilityTitle(accessibilityTitle)
+        }
     }
 
     private func updateBlockLength() {
@@ -267,24 +323,72 @@ final class StatusItemController: NSObject {
         popover.contentViewController?.view.window?.makeFirstResponder(nil)
     }
 
+    private var currentIsDarkBar: Bool {
+        statusItem.button.map { AppearancePalette.isDark($0.effectiveAppearance) } ?? true
+    }
+
+    private func handleFanPollTick() {
+        if let lastRenderKey, lastRenderKey.isDarkBar != currentIsDarkBar {
+            updateStatusItem(snapshot: model.monitor.snapshot)
+        }
+        leadingContent?.fanDidTick()
+    }
+
+    private func renderKey(for temperature: Double?, temperatureText: String, isDarkBar: Bool) -> FanRenderKey {
+        let style = model.settings.fanColorStyle
+        let band = model.settings.visualRules.band(for: temperature)
+        let hex: String
+        switch style {
+        case .mono, .gray:
+            hex = ""
+        case .temperature:
+            switch band {
+            case .normal: hex = model.settings.normalColorHex
+            case .medium: hex = model.settings.mediumColorHex
+            case .hot: hex = model.settings.hotColorHex
+            }
+        }
+        return FanRenderKey(
+            temperatureText: temperatureText,
+            fanColorStyle: style,
+            band: band,
+            colorHex: hex,
+            isDarkBar: isDarkBar
+        )
+    }
+
     private func updateStatusItem(snapshot: FanSnapshot) {
         let temperature = AppFormatters.temperature(snapshot.temperatureCelsius, unit: model.settings.temperatureUnit)
-        let color = statusColor(for: snapshot.temperatureCelsius)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: color,
-            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium),
-            .baselineOffset: -0.5,
-        ]
-        let title = NSAttributedString(string: " \(temperature)", attributes: attributes)
+        let isDarkBar = currentIsDarkBar
+        let key = renderKey(for: snapshot.temperatureCelsius, temperatureText: temperature, isDarkBar: isDarkBar)
+        let keyChanged = key != lastRenderKey
+
+        let color: NSColor
+        let title: NSAttributedString
+        if keyChanged || cachedStatusColor == nil || cachedTitle == nil {
+            color = resolveStatusColor(for: key)
+            let attributes: [NSAttributedString.Key: Any] = [
+                .foregroundColor: color,
+                .font: Self.statusTitleFont,
+                .baselineOffset: -0.5,
+            ]
+            title = NSAttributedString(string: " \(temperature)", attributes: attributes)
+            lastRenderKey = key
+            cachedStatusColor = color
+            cachedTitle = title
+        } else {
+            color = cachedStatusColor ?? resolveStatusColor(for: key)
+            title = cachedTitle ?? NSAttributedString()
+        }
+
         let image = FanIconRenderer.image(color: color, rotation: rotation)
         if let leadingContent {
-            fanSegment.title = title
-            fanSegment.image = image
-            updateBlockLength()
-            let accessibilityTitle = "\(leadingContent.accessibilityTitle), \(temperature)"
-            if statusItem.button?.accessibilityTitle() != accessibilityTitle {
-                statusItem.button?.setAccessibilityTitle(accessibilityTitle)
+            if keyChanged {
+                fanSegment.title = title
+                updateBlockLength()
             }
+            fanSegment.image = image
+            syncLeadingAccessibilityTitle(temperature: temperature)
             leadingContent.fanDidTick()
         } else if let button = statusItem.button {
             // The monitor ticks every second; skip the title reassignment when
@@ -348,9 +452,13 @@ final class StatusItemController: NSObject {
         } else {
             lastFrameTime = nil
         }
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.stepAnimationFrame()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.stepAnimationFrame()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -388,7 +496,12 @@ final class StatusItemController: NSObject {
 
     private func redrawFanIcon() {
         guard let button = statusItem.button else { return }
-        let color = statusColor(for: model.monitor.snapshot.temperatureCelsius)
+        let isDarkBar = currentIsDarkBar
+        guard let color = cachedStatusColor, lastRenderKey?.isDarkBar == isDarkBar else {
+            // 外观刚切换或尚未初始化时走完整刷新，保证温度文字颜色与风扇图标同步更新。
+            updateStatusItem(snapshot: model.monitor.snapshot)
+            return
+        }
         let image = FanIconRenderer.image(color: color, rotation: rotation)
         if leadingContent != nil {
             fanSegment.image = image
@@ -402,12 +515,11 @@ final class StatusItemController: NSObject {
         }
     }
 
-    private func statusColor(for temperature: Double?) -> NSColor {
-        // Resolved per tick against the bar itself: the wallpaper decides
+    private func resolveStatusColor(for key: FanRenderKey) -> NSColor {
+        // Resolved against the bar itself: the wallpaper decides
         // between white and black glyphs, not the system appearance.
-        let isDarkBar = statusItem.button.map { AppearancePalette.isDark($0.effectiveAppearance) } ?? true
-        let glyph: NSColor = isDarkBar ? .white : .black
-        switch model.settings.fanColorStyle {
+        let glyph: NSColor = key.isDarkBar ? .white : .black
+        switch key.fanColorStyle {
         case .mono:
             return glyph
         case .gray:
@@ -415,16 +527,14 @@ final class StatusItemController: NSObject {
         case .temperature:
             break
         }
-        let bandColor: NSColor
-        switch model.settings.visualRules.band(for: temperature) {
-        case .normal:
-            bandColor = NSColor(hexString: model.settings.normalColorHex) ?? .white
-        case .medium:
-            bandColor = NSColor(hexString: model.settings.mediumColorHex) ?? .systemOrange
-        case .hot:
-            bandColor = NSColor(hexString: model.settings.hotColorHex) ?? .systemRed
+        let fallback: NSColor
+        switch key.band {
+        case .normal: fallback = .white
+        case .medium: fallback = .systemOrange
+        case .hot: fallback = .systemRed
         }
-        return AppearancePalette.menuBarVariant(of: bandColor, isDark: isDarkBar)
+        let bandColor = NSColor(hexString: key.colorHex) ?? fallback
+        return AppearancePalette.menuBarVariant(of: bandColor, isDark: key.isDarkBar)
     }
 }
 

@@ -1,6 +1,12 @@
 import CoreGraphics
 import Foundation
 
+/// 百分比类型的菜单栏模块（CPU 或内存），供配色解析与设置页预览共用。
+enum PercentModuleMetric {
+    case cpu
+    case memory
+}
+
 /// System modules available in the menu bar, in their fixed left-to-right
 /// order.
 enum SystemModuleKind: String, CaseIterable, Identifiable {

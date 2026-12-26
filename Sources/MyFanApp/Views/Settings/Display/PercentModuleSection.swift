@@ -6,7 +6,7 @@ import SwiftUI
 struct PercentModuleSection: View {
     @ObservedObject var settings: AppSettingsStore
     let simulator: ModulePreviewSimulator
-    let metric: PercentModuleStatusLabel.Metric
+    let metric: PercentModuleMetric
 
     var body: some View {
         SettingsSurface(icon: icon, title: title) {
@@ -207,7 +207,7 @@ struct PercentModuleSection: View {
 struct SimulatedPercentModulePreview: View {
     @ObservedObject var simulator: ModulePreviewSimulator
     @ObservedObject var settings: AppSettingsStore
-    let metric: PercentModuleStatusLabel.Metric
+    let metric: PercentModuleMetric
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

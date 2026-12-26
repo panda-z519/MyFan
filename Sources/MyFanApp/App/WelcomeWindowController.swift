@@ -20,21 +20,10 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         guard let persisted else { return true }
         guard persisted[completedKey] as? Bool != true else { return false }
         if persisted["hasStartedWelcome"] as? Bool == true { return true }
-        let existingKeys = [
-            "temperatureUnit", "controlMode", "manualPercent",
-            "curvePoints", "restoreAutomaticOnQuit", "dangerousRangesUnlocked",
-            "normalUpperCelsius", "hotLowerCelsius", "normalColorHex",
-            "mediumColorHex", "hotColorHex", "animateFanIcon",
-            "controlTickSeconds", "showsCPUModule", "showsMemoryModule",
-            "showsNetworkModule", "menuBarModulesSpacing", "cpuModuleGraphWidth",
-            "memoryModuleGraphWidth", "cpuModuleColorMode", "memoryModuleColorMode",
-            "networkModuleColorMode", "fanColorStyle", "performanceMode",
-            "cpuNormalUpperPercent", "cpuHotLowerPercent", "cpuNormalColorHex",
-            "cpuMediumColorHex", "cpuHotColorHex", "memoryNormalUpperPercent",
-            "memoryHotLowerPercent", "memoryNormalColorHex", "memoryMediumColorHex",
-            "memoryHotColorHex", "networkUpColorHex", "networkDownColorHex",
-            "appLanguage", "helperEverReady", "autoUpdateCheckEnabled", "updateFeedURLOverride",
-        ]
+        let existingKeys =
+            AppSettingsStore.allPersistedKeys + [
+                "appLanguage", "helperEverReady", "autoUpdateCheckEnabled", "updateFeedURLOverride",
+            ]
         return !existingKeys.contains { persisted[$0] != nil }
     }
 

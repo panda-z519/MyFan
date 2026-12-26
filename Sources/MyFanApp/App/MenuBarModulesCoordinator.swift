@@ -216,21 +216,13 @@ final class MenuBarModulesCoordinator {
     }
 
     private func makeCPUController() -> MetricStatusItemController {
-        let model = self.model
-        let display = self.display
-        return MetricStatusItemController(
+        MetricStatusItemController(
             configuration: .init(
+                module: .cpu,
                 autosaveName: "MyFan.module.cpu",
+                display: display,
+                settings: model.settings,
                 makeAccessibilityTitle: { "system.cpu".localized },
-                makeLabel: {
-                    AnyView(
-                        PercentModuleStatusLabel(
-                            display: display,
-                            settings: model.settings,
-                            metric: .cpu
-                        )
-                    )
-                },
                 makeDetail: { [weak self] in
                     self?.makeDetailContent(for: .cpu) ?? AnyView(EmptyView())
                 }
@@ -239,21 +231,13 @@ final class MenuBarModulesCoordinator {
     }
 
     private func makeMemoryController() -> MetricStatusItemController {
-        let model = self.model
-        let display = self.display
-        return MetricStatusItemController(
+        MetricStatusItemController(
             configuration: .init(
+                module: .memory,
                 autosaveName: "MyFan.module.memory",
+                display: display,
+                settings: model.settings,
                 makeAccessibilityTitle: { "system.memory".localized },
-                makeLabel: {
-                    AnyView(
-                        PercentModuleStatusLabel(
-                            display: display,
-                            settings: model.settings,
-                            metric: .memory
-                        )
-                    )
-                },
                 makeDetail: { [weak self] in
                     self?.makeDetailContent(for: .memory) ?? AnyView(EmptyView())
                 }
@@ -262,21 +246,14 @@ final class MenuBarModulesCoordinator {
     }
 
     private func makeNetworkController() -> MetricStatusItemController {
-        let model = self.model
-        let display = self.display
         let networkInfoMonitor = self.networkInfoMonitor
         return MetricStatusItemController(
             configuration: .init(
+                module: .network,
                 autosaveName: "MyFan.module.network",
+                display: display,
+                settings: model.settings,
                 makeAccessibilityTitle: { "system.network".localized },
-                makeLabel: {
-                    AnyView(
-                        NetworkModuleStatusLabel(
-                            display: display,
-                            settings: model.settings
-                        )
-                    )
-                },
                 makeDetail: { [weak self] in
                     self?.makeDetailContent(for: .network) ?? AnyView(EmptyView())
                 },
@@ -288,20 +265,13 @@ final class MenuBarModulesCoordinator {
     }
 
     private func makeBatteryController() -> MetricStatusItemController {
-        let model = self.model
-        let display = self.display
-        return MetricStatusItemController(
+        MetricStatusItemController(
             configuration: .init(
+                module: .battery,
                 autosaveName: "MyFan.module.battery",
+                display: display,
+                settings: model.settings,
                 makeAccessibilityTitle: { "system.battery".localized },
-                makeLabel: {
-                    AnyView(
-                        BatteryModuleStatusLabel(
-                            display: display,
-                            settings: model.settings
-                        )
-                    )
-                },
                 makeDetail: { [weak self] in
                     self?.makeDetailContent(for: .battery) ?? AnyView(EmptyView())
                 }

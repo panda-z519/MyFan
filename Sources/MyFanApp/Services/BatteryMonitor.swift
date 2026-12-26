@@ -16,10 +16,8 @@ final class BatteryMonitor: ObservableObject {
     @Published private(set) var snapshot: BatterySnapshot?
 
     private let reader = BatteryReader()
-    /// 电池温度只在注册表缺字段时走 SMC。这个池只在本监听器的串行读取队列上
-    /// 使用：SMCClient 不是线程安全的，池的锁只保护建连，所以不与 FanMonitor
-    /// 在另一个队列上的池共用连接。
-    private let smcPool = SMCPool()
+    /// 电池温度只在注册表缺字段时走 SMC；默认复用全进程共享连接池（锁内串行读取）。
+    private let smcPool: SMCPool
     private let readQueue = DispatchQueue(label: "io.github.pandaz519.MyFan.battery.read", qos: .utility)
     private let hasBatteryHardware: Bool
     private let makeNotificationSource: (UnsafeMutableRawPointer) -> CFRunLoopSource?
@@ -33,10 +31,12 @@ final class BatteryMonitor: ObservableObject {
 
     init(
         hasBattery: Bool? = nil,
+        smcPool: SMCPool = .shared,
         makeNotificationSource: @escaping (UnsafeMutableRawPointer) -> CFRunLoopSource? =
             BatteryMonitor.systemNotificationSource
     ) {
         hasBatteryHardware = hasBattery ?? Self.hasBattery
+        self.smcPool = smcPool
         self.makeNotificationSource = makeNotificationSource
     }
 
@@ -55,9 +55,13 @@ final class BatteryMonitor: ObservableObject {
             runLoopSource = source
         }
 
-        let timer = Timer(timeInterval: Self.fallbackRefreshSeconds, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.fallbackRefreshSeconds, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                self?.refresh()
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.refresh()
             }
         }
         // 允许系统合并唤醒，进一步降低空闲开销。

@@ -42,11 +42,46 @@ enum BatteryColorResolver {
         levelColor(BatteryRules.levelBand(forPercent: percent), adaptsToMenuBar: false)
     }
 
+    /// 纯 AppKit 菜单栏电池填充色（按外观缓存，零 SwiftUI 桥接）。
+    static func menuBarFillNSColor(percent: Double?, mode: BatteryColorMode, isDarkBar: Bool) -> NSColor {
+        switch mode {
+        case .level:
+            switch BatteryRules.levelBand(forPercent: percent) {
+            case .low:
+                return isDarkBar ? darkMenuBarRose : lightMenuBarRose
+            case .medium:
+                return isDarkBar ? darkMenuBarAmber : lightMenuBarAmber
+            case .normal:
+                return isDarkBar ? darkMenuBarCyan : lightMenuBarCyan
+            }
+        case .mono:
+            return ModuleColorResolver.menuBarGlyphColor(isDarkBar: isDarkBar)
+        case .gray:
+            return ModuleColorResolver.menuBarGrayColor(isDarkBar: isDarkBar)
+        }
+    }
+
+    /// 纯 AppKit 菜单栏电池外框色。
+    static func menuBarOutlineNSColor(mode: BatteryColorMode, isDarkBar: Bool) -> NSColor {
+        if mode == .gray {
+            return ModuleColorResolver.menuBarGrayColor(isDarkBar: isDarkBar)
+        }
+        return isDarkBar ? darkMenuBarOutline : lightMenuBarOutline
+    }
+
     /// 与其他模块一致：状态栏里用半透明而不是 `.secondary`，避免发灰发脏。
     private static let menuBarGray = Color.primary.opacity(0.55)
     private static let menuBarRose = AppearancePalette.menuBarAdapted(NSColor(Theme.HUD.hot))
     private static let menuBarAmber = AppearancePalette.menuBarAdapted(NSColor(Theme.HUD.warm))
     private static let menuBarCyan = AppearancePalette.menuBarAdapted(NSColor(Theme.HUD.cool))
+    private static let darkMenuBarRose = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.hot), isDark: true)
+    private static let lightMenuBarRose = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.hot), isDark: false)
+    private static let darkMenuBarAmber = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.warm), isDark: true)
+    private static let lightMenuBarAmber = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.warm), isDark: false)
+    private static let darkMenuBarCyan = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.cool), isDark: true)
+    private static let lightMenuBarCyan = AppearancePalette.menuBarVariant(of: NSColor(Theme.HUD.cool), isDark: false)
+    private static let darkMenuBarOutline = NSColor.white.withAlphaComponent(0.6)
+    private static let lightMenuBarOutline = NSColor.black.withAlphaComponent(0.6)
 }
 
 /// 电池相关文案。
@@ -189,28 +224,6 @@ struct BatteryModuleSegment: View {
             width: width,
             height: height
         )
-    }
-}
-
-/// 状态栏里的电池标签，观察电池数据和设置。
-struct BatteryModuleStatusLabel: View {
-    /// 只观察去重后的显示值（取整后的电量、是否充电）。
-    @ObservedObject var display: MenuBarModulesDisplay
-    @ObservedObject var settings: AppSettingsStore
-
-    var body: some View {
-        let values = display.values
-        BatteryModuleSegment(
-            percent: values.batteryPercent.map(Double.init),
-            isCharging: values.batteryCharging,
-            mode: settings.batteryColorMode,
-            compact: values.compact
-        )
-        .padding(.horizontal, settings.moduleSpacing.padding)
-        .frame(height: 22)
-        .fixedSize()
-        .animation(Theme.Anim.smooth, value: settings.moduleSpacing)
-        .allowsHitTesting(false)
     }
 }
 

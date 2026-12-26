@@ -6,8 +6,7 @@ import SwiftUI
 /// the right of the fan inside the fan's own status item (fan first), so the whole group
 /// is one menu bar item that ⌘-drag moves together. Clicks stay per module —
 /// each click on a module segment opens that module's detail popover,
-/// anchored to the segment, using the frames the label reports back from
-/// SwiftUI layout.
+/// anchored to the segment, using the frames computed by `MenuBarModulesView`.
 @MainActor
 final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     private let model: AppModel
@@ -18,21 +17,17 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     /// exactly one place, shared with the split per-module items.
     private let makeDetail: (SystemModuleKind) -> AnyView
 
-    private let hostingView: NSHostingView<AnyView>
+    private let modulesView: MenuBarModulesView
     private var popovers: [SystemModuleKind: NSPopover] = [:]
-    private var segmentFrames: [SystemModuleKind: CGRect] = [:]
     private var widthConstraint: NSLayoutConstraint?
     private(set) var modules: [SystemModuleKind]
 
-    /// 模块条宽度：由各段上报的位置算出，只在布局（样式、模块、间距）变化时
-    /// 更新；风扇每次刷新都直接读它，不再让 SwiftUI 重新测量整条。
+    /// 模块条宽度：直接由 `MenuBarModulesView` 计算，只在布局（样式、模块、间距）变化时更新。
     private(set) var contentWidth: CGFloat = 0
-    private static let contentHeight: CGFloat = 22
-    /// FusedModulesStatusLabel 两侧的内边距。
-    private static let horizontalPadding: CGFloat = 2
     private var cancellables = Set<AnyCancellable>()
+    private var styleCancellable: AnyCancellable?
 
-    var view: NSView { hostingView }
+    var view: NSView { modulesView }
 
     var accessibilityTitle: String {
         modules.map(\.localizedName).joined(separator: ", ")
@@ -52,28 +47,43 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
         self.modules = modules
         self.host = host
         self.makeDetail = makeDetail
-        hostingView = NSHostingView(rootView: AnyView(EmptyView()))
+        modulesView = MenuBarModulesView(modules: modules, fused: true)
 
         super.init()
 
-        // 不让 NSHostingView 自己维护尺寸约束：状态项每次重绘快照时都会触发
-        // minSize → 整条文字重新测量。尺寸改由下面的固定约束给出。
-        hostingView.sizingOptions = []
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        let width = hostingView.widthAnchor.constraint(equalToConstant: 1)
+        modulesView.translatesAutoresizingMaskIntoConstraints = false
+        let width = modulesView.widthAnchor.constraint(equalToConstant: 1)
         NSLayoutConstraint.activate([
             width,
-            hostingView.heightAnchor.constraint(equalToConstant: Self.contentHeight),
+            modulesView.heightAnchor.constraint(equalToConstant: MenuBarModulesLayout.barHeight),
         ])
         widthConstraint = width
-        hostingView.rootView = makeLabel()
+
+        modulesView.onWidthChange = { [weak self] newWidth in
+            self?.applyWidth(newWidth)
+        }
+        modulesView.apply(values: display.values, settings: model.settings)
+        applyWidth(modulesView.totalWidth)
         syncPopovers()
 
-        // Rebuild every view when the app language changes.
+        // 数值变化同步落盘到纯 AppKit 视图，确保与风扇同拍进入同一帧提交。
+        display.$values
+            .dropFirst()
+            .sink { [weak self] values in
+                guard let self else { return }
+                self.modulesView.apply(values: values, settings: self.model.settings)
+            }
+            .store(in: &cancellables)
+
+        bindStyleChanges()
+
+        // 语言切换时重绘菜单栏标题和已打开的详情弹窗。
         LocalizationManager.shared.$bundle
             .dropFirst()
             .sink { [weak self] _ in
-                self?.rebuildViews()
+                DispatchQueue.main.async {
+                    self?.rebuildViews()
+                }
             }
             .store(in: &cancellables)
     }
@@ -82,7 +92,9 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
         guard modules != self.modules else { return }
         self.modules = modules
         syncPopovers()
-        rebuildViews()
+        bindStyleChanges()
+        modulesView.setModules(modules, values: display.values, settings: model.settings)
+        applyWidth(modulesView.totalWidth)
     }
 
     func fanDidTick() {
@@ -90,45 +102,40 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
     }
 
     func rebuildViews() {
-        hostingView.rootView = makeLabel()
+        modulesView.apply(values: display.values, settings: model.settings)
+        applyWidth(modulesView.totalWidth)
         for (module, popover) in popovers where popover.contentViewController != nil {
             (popover.contentViewController as? NSHostingController<AnyView>)?.rootView = detailRoot(module)
         }
         host?.leadingContentDidResize()
     }
 
-    // MARK: - Views
+    // MARK: - 布局与订阅
 
-    private func detailRoot(_ module: SystemModuleKind) -> AnyView {
-        AnyView(makeDetail(module))
-    }
-
-    private func makeLabel() -> AnyView {
-        AnyView(
-            FusedModulesStatusLabel(
-                display: display,
-                settings: model.settings,
-                modules: modules
-            )
-            // 只在各段位置变化（布局变化）时触发；数值刷新不会改变位置。
-            .onPreferenceChange(ModuleSegmentFramesKey.self) { [weak self] frames in
-                Task { @MainActor in
-                    self?.applySegmentFrames(frames)
+    private func bindStyleChanges() {
+        styleCancellable = MenuBarModulesView.styleChangesPublisher(for: modules, settings: model.settings)
+            .sink { [weak self] _ in
+                // @Published 在 willSet 发出，跳一拍 runloop 读已提交的设置值。
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.modulesView.apply(values: self.display.values, settings: self.model.settings)
                 }
             }
-        )
     }
 
-    private func applySegmentFrames(_ frames: [SystemModuleKind: CGRect]) {
-        segmentFrames = frames
-        let width = ceil((frames.values.map(\.maxX).max() ?? 0) + Self.horizontalPadding)
-        guard abs(width - contentWidth) > 0.5 else { return }
-        contentWidth = width
-        widthConstraint?.constant = max(1, width)
+    private func applyWidth(_ width: CGFloat) {
+        let rounded = ceil(width)
+        guard abs(rounded - contentWidth) > 0.5 || contentWidth == 0 else { return }
+        contentWidth = rounded
+        widthConstraint?.constant = max(1, rounded)
         host?.leadingContentDidResize()
     }
 
     // MARK: - Popovers
+
+    private func detailRoot(_ module: SystemModuleKind) -> AnyView {
+        AnyView(makeDetail(module))
+    }
 
     private func syncPopovers() {
         for module in SystemModuleKind.allCases {
@@ -167,7 +174,7 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
         let target = MenuBarModuleLayoutRules.clickTarget(
             atX: x,
             fanGap: ModuleSpacingLevel.fusedModuleGap,
-            segmentFrames: segmentFrames,
+            segmentFrames: modulesView.segmentFrames,
             fallback: modules.first
         )
         guard target != .fan else { return false }
@@ -207,12 +214,12 @@ final class FusedModulesStrip: NSObject, FanItemLeadingContent {
         } else {
             return nil
         }
-        return hostingView.convert(pointInWindow, from: nil).x
+        return modulesView.convert(pointInWindow, from: nil).x
     }
 
     private func anchorRect(for module: SystemModuleKind, in button: NSStatusBarButton) -> NSRect {
-        guard let frame = segmentFrames[module] else { return button.bounds }
-        let rectInButton = hostingView.convert(frame, to: button)
+        guard let frame = modulesView.segmentFrames[module] else { return button.bounds }
+        let rectInButton = modulesView.convert(frame, to: button)
         return NSRect(
             x: rectInButton.minX,
             y: button.bounds.minY,

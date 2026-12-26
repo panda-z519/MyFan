@@ -23,6 +23,9 @@ struct FanSnapshot: Sendable {
 @MainActor
 final class FanMonitor: ObservableObject {
     @Published private(set) var snapshot = FanSnapshot()
+    /// 每次轮询完成时在主线程触发（即使温度波动小于 0.5°C 未发布新快照），
+    /// 供合并状态栏的模块与风扇严格同拍提交，避免反复启停兜底定时器。
+    var onPollTick: (() -> Void)?
 
     private var refreshIntervalNanoseconds: UInt64 = FanMonitor.nanoseconds(forInterval: 1)
     private var pollTask: Task<Void, Never>?
@@ -32,8 +35,12 @@ final class FanMonitor: ObservableObject {
     private var refreshTask: Task<FanSnapshot, Never>?
     private var refreshRunID: UUID?
     private var temperatureSmoother = TemperatureSmoother()
-    private let pool = SMCPool()
+    private let pool: SMCPool
     private let readQueue = DispatchQueue(label: "io.github.pandaz519.MyFan.fanmonitor.read", qos: .userInitiated)
+
+    init(pool: SMCPool = .shared) {
+        self.pool = pool
+    }
 
     func start(refreshIntervalSeconds: Double = 1) {
         stop()
@@ -102,6 +109,7 @@ final class FanMonitor: ObservableObject {
             self.refreshTask = nil
             self.refreshRunID = nil
             self.publish(nextSnapshot)
+            self.onPollTick?()
             return nextSnapshot
         }
         refreshTask = task
@@ -195,6 +203,8 @@ extension FanSnapshot {
 }
 
 final class SMCPool: @unchecked Sendable {
+    static let shared = SMCPool()
+
     private var client: SMCClient?
     // Lives with the client so the temperature key discovery and static fan
     // metadata (count, names, min/max RPM, mode keys) run once per client
@@ -209,42 +219,45 @@ final class SMCPool: @unchecked Sendable {
         }
     }
 
+    /// 持锁串行执行整次读取（单次 SMC 读取为微秒级且不重入本池），
+    /// 供 FanMonitor 与 BatteryMonitor 安全共用全进程唯一一条 AppleSMC 连接。
     func withFanAndTemp<T>(_ body: (SMCClient, TemperatureReader, FanController) throws -> T) throws -> T {
-        let reused = try clientOrReuse()
+        lock.lock()
+        defer { lock.unlock() }
+        let reused = try lockedClientOrReuse()
         do {
             return try body(reused.client, reused.temperatureReader, reused.fanController)
         } catch let error as SMCError where error.isConnectionError {
-            invalidate()
-            let fresh = try clientOrReuse()
+            lockedInvalidate()
+            let fresh = try lockedClientOrReuse()
             return try body(fresh.client, fresh.temperatureReader, fresh.fanController)
         }
     }
 
     func invalidate() {
         lock.lock()
-        client = nil
-        temperatureReader = nil
-        fanController = nil
+        lockedInvalidate()
         lock.unlock()
     }
 
-    private func clientOrReuse() throws -> (
+    private func lockedInvalidate() {
+        client = nil
+        temperatureReader = nil
+        fanController = nil
+    }
+
+    private func lockedClientOrReuse() throws -> (
         client: SMCClient, temperatureReader: TemperatureReader, fanController: FanController
     ) {
-        lock.lock()
         if let client, let temperatureReader, let fanController {
-            lock.unlock()
             return (client, temperatureReader, fanController)
         }
-        lock.unlock()
         let new = try SMCClient()
         let reader = TemperatureReader(smc: new)
         let controller = FanController(smc: new)
-        lock.lock()
         client = new
         temperatureReader = reader
         fanController = controller
-        lock.unlock()
         return (new, reader, controller)
     }
 }

@@ -42,9 +42,9 @@ struct AppResourceUsage: Identifiable, ResourceAmounts {
     /// Summed `phys_footprint` — the figure Activity Monitor's Memory column
     /// shows per process.
     var memoryBytes: UInt64
-    /// The group's processes, busiest first by the list's own metric: at
-    /// most `AppGrouping.breakdownLimit` rows plus one merged tail. Empty
-    /// for a lone process — there is nothing to break down.
+    /// 是否有多个子进程可展开查看明细（实际明细在点击展开时按需排序与解析名称）。
+    var canExpand = false
+    /// 兼容预填或单测直接传入明细的场景；实时列表由 `ProcessStatsMonitor.breakdown(for:metric:)` 按需提供。
     var processes: [ProcessUsage] = []
 }
 
@@ -183,6 +183,9 @@ final class ProcessStatsMonitor: ObservableObject {
     /// Owner and fallback name are stable per pid; cached so each sweep only
     /// walks the parent chain and resolves names for pids it has not seen.
     private var processCache: [pid_t: ProcessIdentity] = [:]
+    /// 仅保留本轮 Top 15 的分组数据；子进程排序与名称 IPC 延迟到用户点击展开某行时再算。
+    private var topCPUGroups: [String: AppGrouping.Group] = [:]
+    private var topMemoryGroups: [String: AppGrouping.Group] = [:]
     /// Display name and row-sized icon per .app bundle path. Survives stop()
     /// so reopening a popover never refetches; capped to bound long-run memory.
     private static let appIdentityCacheLimit = 128
@@ -223,6 +226,11 @@ final class ProcessStatsMonitor: ObservableObject {
         pollTask = nil
         previousCPUTimes = [:]
         processCache = [:]
+        topCPUGroups = [:]
+        topMemoryGroups = [:]
+        topCPUApps = []
+        topMemoryApps = []
+        hasSampledCPU = false
         processNameCache = [:]
     }
 
@@ -246,9 +254,31 @@ final class ProcessStatsMonitor: ObservableObject {
         previousCPUTimes = batch.nextCPUTimes
         processCache = batch.nextProcessCache
         processNameCache = processNameCache.filter { batch.nextProcessCache[$0.key] != nil }
+        topCPUGroups = Dictionary(uniqueKeysWithValues: batch.topCPU.map { ($0.key, $0) })
+        topMemoryGroups = Dictionary(uniqueKeysWithValues: batch.topMemory.map { ($0.key, $0) })
 
-        topCPUApps = batch.topCPU.compactMap { usage(for: $0, metric: .cpu) }
-        topMemoryApps = batch.topMemory.compactMap { usage(for: $0, metric: .memory) }
+        topCPUApps = batch.topCPU.compactMap { usage(for: $0) }
+        topMemoryApps = batch.topMemory.compactMap { usage(for: $0) }
+    }
+
+    /// 仅在用户点击展开某应用行时计算它的子进程排行与名称，折叠态零排序、零名称 IPC。
+    func breakdown(for appID: String, metric: AppGrouping.Metric) -> [ProcessUsage] {
+        let groups = metric == .cpu ? topCPUGroups : topMemoryGroups
+        guard let group = groups[appID] else { return [] }
+        return breakdown(of: group, metric: metric)
+    }
+
+    func applyGroupsForTesting(
+        cpu: [AppGrouping.Group],
+        memory: [AppGrouping.Group],
+        names: [pid_t: String]
+    ) {
+        processCache = names.mapValues { ProcessIdentity(ownerAppPath: nil, bsdName: $0) }
+        processNameCache = [:]
+        topCPUGroups = Dictionary(uniqueKeysWithValues: cpu.map { ($0.key, $0) })
+        topMemoryGroups = Dictionary(uniqueKeysWithValues: memory.map { ($0.key, $0) })
+        topCPUApps = cpu.compactMap { usage(for: $0) }
+        topMemoryApps = memory.compactMap { usage(for: $0) }
     }
 
     private func breakdown(of group: AppGrouping.Group, metric: AppGrouping.Metric) -> [ProcessUsage] {
@@ -281,7 +311,7 @@ final class ProcessStatsMonitor: ObservableObject {
 
     /// App groups show the app's name and icon; lone processes keep their
     /// GUI name if they have one, else the BSD name, with no icon.
-    private func usage(for group: AppGrouping.Group, metric: AppGrouping.Metric) -> AppResourceUsage? {
+    private func usage(for group: AppGrouping.Group) -> AppResourceUsage? {
         let name: String
         let icon: NSImage?
         if let appPath = group.ownerAppPath {
@@ -297,7 +327,7 @@ final class ProcessStatsMonitor: ObservableObject {
         return AppResourceUsage(
             id: group.key, name: name, icon: icon,
             cpuPercent: group.cpuPercent, memoryBytes: group.memoryBytes,
-            processes: breakdown(of: group, metric: metric))
+            canExpand: group.members.count > 1)
     }
 
     private func appIdentity(forAppBundle path: String) -> (name: String, icon: NSImage) {

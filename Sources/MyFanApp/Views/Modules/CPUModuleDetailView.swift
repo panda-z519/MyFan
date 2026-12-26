@@ -52,6 +52,7 @@ struct CPUModuleDetailView: View {
                 hasSampled: processes.hasSampledCPU,
                 valueText: { String(format: "%.1f%%", $0.cpuPercent) },
                 fraction: { $0.cpuPercent / barScale },
+                breakdownForApp: { processes.breakdown(for: $0, metric: .cpu) },
                 tint: tint,
                 isExpanded: $isExpanded
             )

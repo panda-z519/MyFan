@@ -40,7 +40,27 @@ final class AppSettingsStore: ObservableObject {
         static let memoryHotColorHex = "memoryHotColorHex"
         static let networkUpColorHex = "networkUpColorHex"
         static let networkDownColorHex = "networkDownColorHex"
+
+        static let allKeys: [String] = [
+            temperatureUnit, controlMode, manualPercent, curvePoints,
+            restoreAutomaticOnQuit, dangerousRangesUnlocked,
+            normalUpperCelsius, hotLowerCelsius, normalColorHex, mediumColorHex, hotColorHex,
+            animateFanIcon, controlTickSeconds,
+            showsCPUModule, showsMemoryModule, showsNetworkModule,
+            moduleSpacing, cpuGraphWidth, memoryGraphWidth,
+            cpuColorMode, memoryColorMode, networkColorMode,
+            fanColorStyle, performanceMode,
+            cpuNormalUpperPercent, cpuHotLowerPercent,
+            cpuNormalColorHex, cpuMediumColorHex, cpuHotColorHex,
+            memoryNormalUpperPercent, memoryHotLowerPercent,
+            memoryNormalColorHex, memoryMediumColorHex, memoryHotColorHex,
+            networkUpColorHex, networkDownColorHex,
+        ]
     }
+
+    /// 所有由本存储持久化的 UserDefaults 键（单一来源，供首次欢迎页识别老用户复用）。
+    nonisolated static let allPersistedKeys: [String] =
+        Key.allKeys + OverheatKey.allKeys + BatteryKey.allKeys + ModuleDisplayKey.allKeys
 
     static let controlTickRange: ClosedRange<Double> = 0.5...10
 
@@ -383,6 +403,8 @@ final class AppSettingsStore: ObservableObject {
         static let enabled = "overheatAlertsEnabled"
         static let thresholdCelsius = "overheatThresholdCelsius"
         static let sustainSeconds = "overheatSustainSeconds"
+
+        static let allKeys: [String] = [enabled, thresholdCelsius, sustainSeconds]
     }
 
     @Published var overheatAlertsEnabled = true {
@@ -439,6 +461,8 @@ final class AppSettingsStore: ObservableObject {
     private enum BatteryKey {
         static let showsModule = "showsBatteryModule"
         static let colorMode = "batteryModuleColorMode"
+
+        static let allKeys: [String] = [showsModule, colorMode]
     }
 
     /// 默认关闭；台式 Mac 即使打开也不会出现在菜单栏（见 enabledModules）。
@@ -462,6 +486,8 @@ final class AppSettingsStore: ObservableObject {
 
     private enum ModuleDisplayKey {
         static let style = "menuBarModulesDisplayStyle"
+
+        static let allKeys: [String] = [style]
     }
 
     /// 默认“自动”：开 3 个及以上模块时精简，新老用户开多个模块都不会太长。
